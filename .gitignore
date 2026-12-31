@@ -1,0 +1,24 @@
+# Only package code, user documentation and the two checked downloads belong here.
+*
+!/.gitignore
+!/.gitattributes
+!/LICENSE
+!/THIRD_PARTY_NOTICES.txt
+!/README.md
+!/pyproject.toml
+!/engine/
+!/engine/Cargo.toml
+!/engine/Cargo.lock
+!/engine/src/
+!/engine/src/**/
+!/engine/src/**/*.rs
+!/tanvil/
+!/tanvil/*.py
+!/tanvil/_ui_assets/
+!/tanvil/_ui_assets/*.js
+!/tanvil/_ui_assets/*.html
+!/tanvil/_ui_assets/*.css
+!/wheels/
+!/wheels/SHA256SUMS
+!/wheels/tanvil-1.1.17-1-cp311-abi3-win_amd64.whl
+!/wheels/tanvil-1.1.17-1-cp311-abi3-manylinux_2_34_x86_64.whl

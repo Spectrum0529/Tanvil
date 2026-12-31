@@ -1,0 +1,26 @@
+[build-system]
+requires = ["maturin>=1.8,<2"]
+build-backend = "maturin"
+
+[project]
+name = "tanvil"
+version = "1.1.17"
+description = "Local research on US stock and option portfolios with an integer USD ledger"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { file = "LICENSE" }
+dependencies = ["duckdb>=1.4", "numpy>=2", "optuna>=4"]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pandas>=2", "polars>=1"]
+
+[project.scripts]
+tanvil = "tanvil.cli:main"
+
+[tool.maturin]
+manifest-path = "engine/Cargo.toml"
+module-name = "tanvil._engine"
+python-source = "."
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
