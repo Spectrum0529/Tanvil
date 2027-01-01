@@ -4,7 +4,15 @@ from zipfile import ZIP_DEFLATED, ZipInfo
 from wheel.wheelfile import WheelFile
 
 
-def pack(source, destination, root):
+class DeliveryWheel(WheelFile):
+    def writestr(self, name, data, compress_type=None):
+        super().writestr(name, data, compress_type)
+        # The four cross-built wheels were packed on Windows.
+        if name == self.record_path:
+            self.getinfo(name).create_system = 0
+
+
+def pack(source, destination, root, engine=None):
     tag = source.stem.split("-")[-1]
     target = destination / f"tanvil-1.1.17-3-cp311-abi3-{tag}.whl"
     assert not target.exists()
@@ -31,7 +39,11 @@ def pack(source, destination, root):
     assert f"Tag: cp311-abi3-{tag}\n".encode() in wheel
     files[dist + "WHEEL"] = wheel + b"Build: 3\n"
     files["tanvil/_ui_assets/app.js"] = (root / "tanvil/_ui_assets/app.js").read_bytes()
-    with WheelFile(target, "w") as out:
+    if engine is not None:
+        module, = (n for n in files if n.endswith((".so", ".pyd")))
+        files[module] = engine
+    writer = DeliveryWheel if engine is not None else WheelFile
+    with writer(target, "w") as out:
         for name, data in sorted(files.items()):
             entry = ZipInfo(name, (2000, 1, 1, 0, 0, 0))
             entry.create_system = 3

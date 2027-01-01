@@ -1,0 +1,37 @@
+# Tanvil 1.1.17 · UI 3 · {title}
+
+## 运行示例 · Quick start
+
+将整个压缩包解压到可写的新文件夹。在该文件夹打开 {terminal}。
+使用与包的架构相同的 64 位 CPython 3.12 或 3.11。首次安装需联网下载依赖，无需安装 Rust。
+{zh}
+
+Extract the full archive into a new writable folder. Open {terminal} there.
+Use 64-bit CPython 3.12 or 3.11 matching this package. Installation downloads dependencies and requires no Rust toolchain.
+{en}
+
+~~~{shell}
+{creator} -m venv .venv
+{py} -m pip install -r requirements.txt
+{py} -m pip check
+{py} -I demo.py
+{cli} ui --workspace tanvil-demo
+~~~
+
+工作台标题栏应显示 UI 3。模拟结果的两笔净收益应为 −27.98% 和 +97.44%。选择两条曲线并尝试跳到最大回撤日。
+启动链接包含临时令牌，请勿转发。按 Ctrl+C 停止。中英文教程见 [TUTORIAL.md](TUTORIAL.md)，随包附带 demo.py 和 study.py。
+
+Look for UI 3 in the header. The simulated net returns should be −27.98% and +97.44%. Select both curves and jump to the maximum drawdown.
+Keep the launch URL private. It contains a temporary token. Press Ctrl+C to stop. See [TUTORIAL.md](TUTORIAL.md) for the included demo.py and study.py.
+
+## 已有 1.1.17 环境 · Existing 1.1.17 environment
+
+已装好依赖时，先停止旧服务。使用原环境的 Python 在解压目录运行下面的命令，然后从原工作目录重新打开工作台。
+If dependencies are already installed, stop the old server, use your existing environment’s Python in this folder, then reopen the workbench from your original workspace.
+
+~~~sh
+python -m pip install --force-reinstall --no-deps ./{wheel}
+python -m pip check
+~~~
+
+SHA-256 · {digest}

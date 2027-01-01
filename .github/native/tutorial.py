@@ -13,6 +13,8 @@ def blocks(text):
 en,zh = (src/"README.md").read_text("utf8").split("## 简体中文")
 assert blocks(en)==blocks(zh)
 demo,study,bars,risk = [v for k,v in blocks(en) if k=="python"]
+assert Path("demo.py").read_text("utf8").strip() == demo
+assert Path("study.py").read_text("utf8").strip() == study
 csv, = [v for k,v in blocks(en) if k=="csv"]
 reference, = [v for k,v in blocks(en) if k=="text"]
 def run(code):

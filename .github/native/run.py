@@ -1,4 +1,4 @@
-"""Build once per native host and exercise the installed wheel in two fresh environments."""
+"""Verify delivery hashes and exercise each archive in two fresh native environments."""
 import hashlib
 import json
 import os
@@ -10,6 +10,7 @@ import sys
 import sysconfig
 import traceback
 from pathlib import Path
+from zipfile import ZipFile
 
 scripts = Path(__file__).resolve().parent
 root = scripts.parents[1]
@@ -45,15 +46,18 @@ def run(label, *argv, cwd=root, data=b""):
     return proc.stdout
 
 
+targets = {
+    "aarch64-apple-darwin": ("darwin", "arm64", "macosx_11_0_arm64"),
+    "x86_64-apple-darwin": ("darwin", "x86_64", "macosx_11_0_x86_64"),
+    "x86_64-unknown-linux-gnu": ("linux", "x86_64", "manylinux_2_34_x86_64"),
+    "x86_64-pc-windows-msvc": ("win32", "amd64", "win_amd64"),
+    "aarch64-unknown-linux-gnu": ("linux", "aarch64", "manylinux_2_28_aarch64"),
+    "aarch64-pc-windows-msvc": ("win32", "arm64", "win_arm64"),
+}
+
+
 def check_host(host):
-    system, arch, tag = {
-        "aarch64-apple-darwin": ("darwin", "arm64", "macosx_11_0_arm64"),
-        "x86_64-apple-darwin": ("darwin", "x86_64", "macosx_11_0_x86_64"),
-        "x86_64-unknown-linux-gnu": ("linux", "x86_64", "manylinux_2_34_x86_64"),
-        "x86_64-pc-windows-msvc": ("win32", "amd64", "win_amd64"),
-        "aarch64-unknown-linux-gnu": ("linux", "aarch64", "manylinux_2_28_aarch64"),
-        "aarch64-pc-windows-msvc": ("win32", "arm64", "win_arm64"),
-    }[host]
+    system, arch, _ = targets[host]
     assert sys.platform == system and platform.machine().lower() == arch
     assert os.environ["RUNNER_ARCH"] == ("X64" if arch in ("x86_64", "amd64") else "ARM64")
     assert sys.version_info[:2] == (3, 12) and sys.flags.isolated
@@ -63,72 +67,97 @@ def check_host(host):
         os.environ["MACOSX_DEPLOYMENT_TARGET"] = "11.0"
     if system == "win32":
         assert sysconfig.get_platform().lower() == "win-" + arch
-    return tag
 
 
-def rust(toolchain):
+def rust(toolchain, target=None):
     run("toolchain", "rustup", "toolchain", "install", toolchain, "--profile", "minimal", "--no-self-update")
     version = run("rustc", "rustc", "-vV").decode()
     assert version.startswith("rustc 1.85.1 ") and "host: " + toolchain[7:] in version
     manifest = ["--locked", "--manifest-path", "engine/Cargo.toml"]
     run("locked dependencies", "cargo", "fetch", *manifest)
+    if target:
+        run("target", "rustup", "target", "add", target)
+        return
     for mode, extra in [("debug", []), ("release", ["--release"])]:
         log = run(mode, "cargo", "test", "--offline", *manifest, *extra)
         assert sum(map(int, re.findall(rb"test result: ok\. (\d+) passed", log))) == 42
     notice("Native " + toolchain + " | Rust debug 42/42 | release 42/42")
 
 
-def build(work, tag, host):
+def checked(path, expected):
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if digest != expected:
+        print("::error::Digest mismatch", path.suffix or "engine", digest, flush=True)
+        raise SystemExit(1)
+    return digest
+
+
+def build(work, tag, host, cross, expected):
+    engine_hash, wheel_hash, kit_hash = expected
+    cache = root / "verified-engine"
     binary = tag in ("win_amd64", "manylinux_2_34_x86_64")
     packages = [] if binary else ["maturin==1.17.3"]
     if not binary and os.name != "nt":
         packages.append("ziglang==0.15.2")
     run("packaging", sys.executable, *flags, "-m", "pip", "install", "--only-binary=:all:", "wheel==0.48.0", *packages)
+    engine = None
     if binary:
         source, = (root / "wheels").glob(f"*-2-cp311-abi3-{tag}.whl")
     else:
         cargo = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
-        # Give compiler source paths the same names on clean builds.
         prefix = Path(r"build\win\cargo" if os.name == "nt" else "/build/cargo")
         os.environ["RUSTFLAGS"] = f"--remap-path-prefix={cargo}={prefix} --remap-path-prefix={root}=/build/src"
         if os.name == "nt":
-            os.environ["_LINK_"] = "/DEBUG:NONE /Brepro"
+            os.environ["_LINK_"] = "/MACHINE:ARM64 /DEBUG:NONE /Brepro"
             extra = []
         else:
             import ziglang
             os.environ["PATH"] = str(Path(ziglang.__file__).parent) + os.pathsep + os.environ["PATH"]
             extra = ["--zig"]
-            if sys.platform == "linux":
+            if "linux" in host:
                 extra.extend(["--compatibility", "manylinux_2_28"])
         run("build", "maturin", "build", "--offline", "--locked", "--release", "--strip",
             "--target", host, *extra, "-o", work / "raw")
         source, = (work / "raw").glob(f"*-cp311-abi3-{tag}.whl")
-    wheel = runpy.run_path(str(scripts / "pack.py"))["pack"](source, work, root)
-    digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
-    (work / "digest").write_text(digest)
+        if cross:
+            with ZipFile(source) as z:
+                module, = (n for n in z.namelist() if n.endswith((".so", ".pyd")))
+                cache.write_bytes(z.read(module))
+            notice("Compiled " + tag + " | SHA256 " + checked(cache, engine_hash))
+            return
+        checked(cache, engine_hash)
+        engine = cache.read_bytes()
+    wheel = runpy.run_path(str(scripts / "pack.py"))["pack"](source, work, root, engine)
+    digest = checked(wheel, wheel_hash)
+    if tag == "win_arm64":
+        os.environ["PYYAML_FORCE_LIBYAML"] = "0"
+        run("PyYAML", sys.executable, *flags, "-m", "pip", "wheel", "--no-deps", "--no-binary=pyyaml",
+            "--no-cache-dir", "pyyaml==6.0.5", "-w", work)
+    archive = work / "kit.zip"
+    runpy.run_path(str(scripts / "kit.py"))["bundle"](root, wheel, digest, archive)
+    notice("Delivery " + tag + " | ZIP " + checked(archive, kit_hash))
     js = hashlib.sha256((root / "tanvil/_ui_assets/app.js").read_bytes()).hexdigest()
     notice("Built " + tag + " | SHA256 " + digest + " | JS " + js)
 
 
-def install(work, version, wheel):
+def install(work, version, folder, expected):
     interpreter = os.environ["PY311"] if version == "311" else sys.executable
     venv = work / version
     run("venv", interpreter, *flags, "-m", "venv", venv)
     exe = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    archive = work / "kit.zip"
+    checked(archive, expected[2])
+    with ZipFile(archive) as z:
+        z.extractall(folder)
+    wheel, = folder.glob("tanvil-*.whl")
+    checked(wheel, expected[1])
     pip = [exe, *flags, "-m", "pip", "--isolated"]
-    numpy = "2.4.6" if version == "311" else "2.5.5"
-    extra = []
-    if sys.platform == "win32" and platform.machine().lower() == "arm64" and version == "311":
-        os.environ["PYYAML_FORCE_LIBYAML"] = "0"
-        extra = ["--no-binary=pyyaml", "pyyaml==6.0.5"]
-    run("dependencies " + version, *pip, "install", "--only-binary=:all:", *extra,
-        "numpy==" + numpy, "duckdb==2.0.1", "optuna==5.1.0", wheel)
+    run("dependencies " + version, *pip, "install", "-r", "requirements.txt", cwd=folder)
     run("pip check", *pip, "check")
-    return exe
+    return exe, wheel
 
 
 def exercise(exe, wheel, digest, version, folder):
-    folder.mkdir()
     py = [exe, *flags]
     cli = exe.with_name("tanvil.exe" if os.name == "nt" else "tanvil")
     info = json.loads(run("installed", *py, scripts / "installed.py", wheel, root, cwd=folder))
@@ -156,16 +185,29 @@ def exercise(exe, wheel, digest, version, folder):
 
 
 def main(action, host, *browsers):
-    tag = check_host(host)
     work = Path(os.environ["RUNNER_TEMP"]).resolve() / "native"
-    toolchain = "1.85.1-" + host
-    os.environ.update(RUSTUP_TOOLCHAIN=toolchain, PYO3_PYTHON=sys.executable,
-                      CARGO_TARGET_DIR=str(work / "target"), CARGO_BUILD_JOBS="3")
-    if action == "rust":
+    cross = action == "cross"
+    builder = "x86_64-pc-windows-msvc" if os.name == "nt" else "x86_64-unknown-linux-gnu"
+    check_host(builder if cross else host)
+    tag = targets[host][2]
+    expected, = [line.split()[1:] for line in (scripts / "SHA256SUMS").read_text().splitlines()
+                 if line.startswith(tag + " ")]
+    toolchain = "1.85.1-" + (builder if cross else host)
+    os.environ.update(RUSTUP_TOOLCHAIN=toolchain, CARGO_TARGET_DIR=str(work / "target"), CARGO_BUILD_JOBS="3")
+    if not cross:
+        os.environ["PYO3_PYTHON"] = sys.executable
+    if cross:
+        work.mkdir()
+        os.environ["PYO3_CROSS_PYTHON_VERSION"] = "3.11"
+        if "darwin" in host:
+            os.environ["MACOSX_DEPLOYMENT_TARGET"] = "11.0"
+        rust(toolchain, host)
+        build(work, tag, host, True, expected)
+    elif action == "rust":
         work.mkdir()
         rust(toolchain)
     elif action == "wheel":
-        build(work, tag, host)
+        build(work, tag, host, False, expected)
     elif action == "browsers":
         assert browsers and os.environ["HOST_KIND"] == "github-hosted"
         if "Safari" in browsers:
@@ -182,11 +224,9 @@ def main(action, host, *browsers):
                 notice(f"Browser {name} {number} | Python {version} | UI 3 | curves | audit | language | report | diagnostics | reload | origin")
     else:
         assert action in ("311", "312")
-        wheel, = work.glob("*.whl")
-        digest = (work / "digest").read_text()
-        assert hashlib.sha256(wheel.read_bytes()).hexdigest() == digest
-        exe = install(work, action, wheel)
-        exercise(exe, wheel, digest, action, work / action / "双语 研究 É")
+        folder = work / action / "双语 研究 É"
+        exe, wheel = install(work, action, folder, expected)
+        exercise(exe, wheel, expected[1], action, folder)
 
 
 if __name__ == "__main__":

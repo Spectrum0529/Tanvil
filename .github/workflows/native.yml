@@ -1,4 +1,4 @@
-name: Native validation
+name: Verify delivery archives
 on:
   push:
     branches: [ci/native-1.1.17]
@@ -7,6 +7,7 @@ permissions:
   contents: read
 
 env:
+  ENGINE_KEY: tanvil-engine-${{ github.run_id }}-${{ github.run_attempt }}-
   SOURCE_DATE_EPOCH: '946684800'
   SE_AVOID_STATS: 'true'
   PYTHONUTF8: '1'
@@ -16,8 +17,37 @@ env:
   POLARS_MAX_THREADS: '2'
 
 jobs:
-  native:
+  engine:
     if: github.repository == 'Spectrum0529/Tanvil' && github.event.repository.private == false
+    name: Build ${{ matrix.host }}
+    runs-on: ${{ matrix.builder }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {builder: ubuntu-24.04, host: aarch64-apple-darwin}
+          - {builder: ubuntu-24.04, host: x86_64-apple-darwin}
+          - {builder: ubuntu-24.04, host: aarch64-unknown-linux-gnu}
+          - {builder: windows-2025-vs2026, host: aarch64-pc-windows-msvc}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: python -I -B .github/native/run.py cross ${{ matrix.host }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: verified-engine
+          key: ${{ env.ENGINE_KEY }}${{ matrix.host }}
+
+  native:
+    needs: engine
+    if: always() && !cancelled() && github.repository == 'Spectrum0529/Tanvil' && github.event.repository.private == false
     name: ${{ matrix.runner }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
@@ -32,10 +62,13 @@ jobs:
           - {runner: ubuntu-24.04, arch: x64, host: x86_64-unknown-linux-gnu, browsers: Chrome Firefox}
           - {runner: ubuntu-24.04-arm, arch: arm64, host: aarch64-unknown-linux-gnu, browsers: Firefox}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: matrix.host != 'x86_64-pc-windows-msvc' && matrix.host != 'x86_64-unknown-linux-gnu'
         with:
-          persist-credentials: false
-          fetch-depth: 1
+          path: verified-engine
+          key: ${{ env.ENGINE_KEY }}${{ matrix.host }}
+          fail-on-cache-miss: true
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         id: py311
         with:
@@ -47,7 +80,7 @@ jobs:
           architecture: ${{ matrix.arch }}
       - name: Verify native host and run Rust debug and release tests
         run: python -I -B .github/native/run.py rust ${{ matrix.host }}
-      - name: Package UI 3 with the native engine
+      - name: Reproduce and check the delivery wheel and ZIP
         run: python -I -B .github/native/run.py wheel ${{ matrix.host }}
       - name: CPython 3.11 installed wheel and synthetic checks
         env:
@@ -59,3 +92,26 @@ jobs:
         env:
           HOST_KIND: ${{ runner.environment }}
         run: python -I -B .github/native/run.py browsers ${{ matrix.host }} ${{ matrix.browsers }}
+
+  cleanup:
+    if: always() && github.repository == 'Spectrum0529/Tanvil' && github.event.repository.private == false
+    needs: [engine, native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete and verify only this run's engine caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$ENGINE_KEY" = "tanvil-engine-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-"
+          list_engines() {
+            gh cache list --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key "$ENGINE_KEY" --json id --jq '.[].id'
+          }
+          ids=$(list_engines)
+          for id in $ids; do gh cache delete "$id" --repo "$GITHUB_REPOSITORY"; done
+          remaining=$(list_engines)
+          test -z "$remaining"
+          echo "::notice::Engine caches remaining 0"
