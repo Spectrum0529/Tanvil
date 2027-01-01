@@ -1,4 +1,4 @@
-# Only package code, user documentation and the two checked downloads belong here.
+# Only package code, user documentation and verified releases belong here.
 *
 !/.gitignore
 !/.gitattributes
@@ -19,7 +19,12 @@
 !/tanvil/_ui_assets/*.js
 !/tanvil/_ui_assets/*.html
 !/tanvil/_ui_assets/*.css
-!/wheels/
-!/wheels/SHA256SUMS
-!/wheels/tanvil-1.1.17-2-cp311-abi3-win_amd64.whl
-!/wheels/tanvil-1.1.17-2-cp311-abi3-manylinux_2_34_x86_64.whl
+!/downloads/
+!/downloads/README.md
+!/downloads/SHA256SUMS
+!/downloads/Tanvil-1.1.17-3-Mac-Apple-Silicon.zip
+!/downloads/Tanvil-1.1.17-3-Mac-Intel.zip
+!/downloads/Tanvil-1.1.17-3-Linux-x64.zip
+!/downloads/Tanvil-1.1.17-3-Linux-ARM64.zip
+!/downloads/Tanvil-1.1.17-3-Windows-x64.zip
+!/downloads/Tanvil-1.1.17-3-Windows-ARM64.zip

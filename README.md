@@ -4,13 +4,13 @@
 <h1 align="center">Tanvil</h1>
 <p align="center">
   Research US stocks and options on one ledger.<br>
-  <strong>Python 3.11–3.12 · Rust · Windows &amp; Linux · MIT</strong>
+  <strong>Python 3.11–3.12 · Rust · macOS · Windows · Linux · MIT</strong>
 </p>
 <p align="center">
   <a href="#english">English</a> · <a href="#简体中文">简体中文</a> ·
   <a href="#tutorial">Tutorial</a> · <a href="#使用教程">使用教程</a> ·
   <a href="#downloads">Downloads</a> · <a href="#下载">下载</a> ·
-  <a href="https://github.com/Spectrum0529/Tanvil/archive/refs/heads/main.zip">Source ZIP</a>
+  <a href="https://github.com/Spectrum0529/Tanvil/releases/tag/v1.1.17%2Bbuild.3">Release · 正式版</a>
 </p>
 
 ## English
@@ -25,34 +25,48 @@ Write a strategy in Python, run it in Rust, then inspect every trial in a local,
 
 ### Downloads
 
-**1.1.17 · build 2** adds an English and Simplified Chinese workbench. The engine and workspace format remain at 1.1.17. Choose a wheel for **64-bit CPython 3.11 or 3.12**. Both include the compiled engine.
+[**Tanvil 1.1.17 · Build 3**](https://github.com/Spectrum0529/Tanvil/releases/tag/v1.1.17%2Bbuild.3) fixes curve loading and audits in Safari. All six ZIPs include the compiled engine, the bilingual UI 3 workbench and two examples using simulated data. The engine and workspace format remain at 1.1.17.
 
-| Platform | Wheel |
-| --- | --- |
-| Windows x64 | [Download for Windows](https://raw.githubusercontent.com/Spectrum0529/Tanvil/main/wheels/tanvil-1.1.17-2-cp311-abi3-win_amd64.whl) |
-| Linux x86-64, glibc 2.34+ | [Download for Linux](https://raw.githubusercontent.com/Spectrum0529/Tanvil/main/wheels/tanvil-1.1.17-2-cp311-abi3-manylinux_2_34_x86_64.whl) |
+Choose one ZIP for **64-bit CPython 3.11 or 3.12**. Match the architecture of your Python interpreter. On Apple Silicon, use native arm64 Python if possible.
 
-[SHA-256 checksums](wheels/SHA256SUMS) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.txt)
+| System | Python architecture | Download |
+| --- | --- | --- |
+| macOS · Apple Silicon | arm64 | [Mac-Apple-Silicon.zip](https://github.com/Spectrum0529/Tanvil/releases/download/v1.1.17%2Bbuild.3/Tanvil-1.1.17-3-Mac-Apple-Silicon.zip) |
+| macOS · Intel | x86_64 | [Mac-Intel.zip](https://github.com/Spectrum0529/Tanvil/releases/download/v1.1.17%2Bbuild.3/Tanvil-1.1.17-3-Mac-Intel.zip) |
+| Windows | x64 / AMD64 | [Windows-x64.zip](https://github.com/Spectrum0529/Tanvil/releases/download/v1.1.17%2Bbuild.3/Tanvil-1.1.17-3-Windows-x64.zip) |
+| Windows | ARM64 | [Windows-ARM64.zip](https://github.com/Spectrum0529/Tanvil/releases/download/v1.1.17%2Bbuild.3/Tanvil-1.1.17-3-Windows-ARM64.zip) |
+| Linux · glibc 2.34+ | x86_64 | [Linux-x64.zip](https://github.com/Spectrum0529/Tanvil/releases/download/v1.1.17%2Bbuild.3/Tanvil-1.1.17-3-Linux-x64.zip) |
+| Linux · glibc 2.28+ | aarch64 | [Linux-ARM64.zip](https://github.com/Spectrum0529/Tanvil/releases/download/v1.1.17%2Bbuild.3/Tanvil-1.1.17-3-Linux-ARM64.zip) |
+
+[Installation guide](downloads/README.md) · [SHA-256 checksums](https://github.com/Spectrum0529/Tanvil/releases/download/v1.1.17%2Bbuild.3/SHA256SUMS) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.txt)
+
+Both Mac packages were tested on macOS 15. The deployment target is 11.0, which has not been tested. The Mac packages have no Apple Developer ID signature or notarization.
 
 ### Quickstart
 
-Open a terminal in the download folder. Use the commands for your platform. The first install uses pip to fetch dependencies, including DuckDB, NumPy and Optuna.
+Verify the ZIP against the [checksums](downloads/SHA256SUMS), extract it into a new writable folder and open a terminal **where `requirements.txt` is located**. The first install downloads dependencies. No Rust compiler is required. For Python 3.11 on macOS or Linux, replace `python3.12` with `python3.11`.
 
-**Windows x64 · PowerShell**
+**Windows · PowerShell**
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install .\tanvil-1.1.17-2-cp311-abi3-win_amd64.whl
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip check
+.\.venv\Scripts\python.exe -I demo.py
+.\.venv\Scripts\tanvil.exe ui --workspace tanvil-demo
 ```
 
-**Linux x86-64 · Bash**
+**macOS / Linux · Terminal**
 
-```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install ./tanvil-1.1.17-2-cp311-abi3-manylinux_2_34_x86_64.whl
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip check
+.venv/bin/python -I demo.py
+.venv/bin/tanvil ui --workspace tanvil-demo
 ```
 
-Already running 1.1.17 with its dependencies? Use that environment, skip the venv creation step and add `--force-reinstall --no-deps` after `pip install` to replace the earlier build.
+Look for **UI 3** in the header. Keep the launch URL private and press `Ctrl+C` to stop the server. Already using 1.1.17? Follow **Existing 1.1.17 environment** in the extracted `README.md` to reinstall the wheel before reopening your workspace.
 
 ### Tutorial
 
@@ -60,7 +74,7 @@ Start in the folder where you created `.venv`. Use the same terminal for each st
 
 #### 1. Run two backtests
 
-Save the following as `demo.py`. It generates three years of prices for 80 stocks. The first signal favors recent five-day losers. The second favors ten-day winners. Each strategy selects the top 10% by its own signal.
+The ZIP includes this `demo.py` script. It generates three years of prices for 80 stocks. The first signal favors recent five-day losers. The second favors ten-day winners. Each strategy selects the top 10% by its own signal.
 
 ```python
 import tanvil as tv
@@ -81,7 +95,7 @@ for spec, trial in zip(strategies, trials):
 | Platform | Run the script | Open the workbench |
 | --- | --- | --- |
 | Windows | `.\.venv\Scripts\python.exe -I demo.py` | `.\.venv\Scripts\tanvil.exe ui --workspace tanvil-demo` |
-| Linux | `.venv/bin/python -I demo.py` | `.venv/bin/tanvil ui --workspace tanvil-demo` |
+| macOS / Linux | `.venv/bin/python -I demo.py` | `.venv/bin/tanvil ui --workspace tanvil-demo` |
 
 With seed 42, expect these rows in **signal / net return / maximum drawdown** order.
 
@@ -102,7 +116,7 @@ If you see an empty workbench, check the folder and the value of `--workspace`. 
 
 #### 3. Test the selection process on later dates
 
-Stop the server and save this separate example as `study.py`. Five lookback periods and two portfolio sizes give ten candidates. Each fold selects by training Sharpe over 252 trading days, skips one day, then evaluates the selection over the next 126 days. The out-of-sample (OOS) ledger carries positions across folds.
+Stop the server and use the included `study.py`. Five lookback periods and two portfolio sizes give ten candidates. Each fold selects by training Sharpe over 252 trading days, skips one day, then evaluates the selection over the next 126 days. The out-of-sample (OOS) ledger carries positions across folds.
 
 ```python
 from pathlib import Path
@@ -131,7 +145,7 @@ walk.save_html(root / "reports" / "walk.html")
 | Platform | Run the study | Open the study workspace |
 | --- | --- | --- |
 | Windows | `.\.venv\Scripts\python.exe -I study.py` | `.\.venv\Scripts\tanvil.exe ui --workspace tanvil-study` |
-| Linux | `.venv/bin/python -I study.py` | `.venv/bin/tanvil ui --workspace tanvil-study` |
+| macOS / Linux | `.venv/bin/python -I study.py` | `.venv/bin/tanvil ui --workspace tanvil-study` |
 
 Expect `Folds 3`, `OOS +43.59%` and `Residual 0`. The OOS figure combines the three test windows. The residual checks a separate, fixed ten-day strategy. Zero means that its attribution reconciles to the ledger. These simulated results illustrate the workflow only.
 
@@ -220,34 +234,48 @@ Bug reports and pull requests are welcome. Include a small synthetic example, th
 
 ### 下载
 
-**1.1.17 · 第 2 版安装包**新增英文与简体中文工作台切换。引擎和工作区格式保持在 1.1.17。以下安装包均已包含编译好的引擎，适用于 **64 位 CPython 3.11 或 3.12**。
+[**Tanvil 1.1.17 · Build 3**](https://github.com/Spectrum0529/Tanvil/releases/tag/v1.1.17%2Bbuild.3) 修复了 Safari 下无法加载曲线和运行审验的问题。六份 ZIP 都包含编译好的引擎、双语工作台 UI 3 和两个模拟数据示例。引擎版本和工作区格式仍为 1.1.17。
 
-| 平台 | 安装包 |
-| --- | --- |
-| Windows x64 | [下载 Windows 版](https://raw.githubusercontent.com/Spectrum0529/Tanvil/main/wheels/tanvil-1.1.17-2-cp311-abi3-win_amd64.whl) |
-| Linux x86-64，glibc 2.34 或更高 | [下载 Linux 版](https://raw.githubusercontent.com/Spectrum0529/Tanvil/main/wheels/tanvil-1.1.17-2-cp311-abi3-manylinux_2_34_x86_64.whl) |
+请使用 **64 位 CPython 3.11 或 3.12**，按 Python 解释器的系统和架构选择一份 ZIP。Apple Silicon 电脑推荐使用原生 arm64 Python。
 
-[核对 SHA-256](wheels/SHA256SUMS) · [MIT 许可证](LICENSE) · [第三方许可](THIRD_PARTY_NOTICES.txt)
+| 操作系统 | Python 架构 | 下载 |
+| --- | --- | --- |
+| macOS · Apple Silicon | arm64 | [Mac-Apple-Silicon.zip](https://github.com/Spectrum0529/Tanvil/releases/download/v1.1.17%2Bbuild.3/Tanvil-1.1.17-3-Mac-Apple-Silicon.zip) |
+| macOS · Intel | x86_64 | [Mac-Intel.zip](https://github.com/Spectrum0529/Tanvil/releases/download/v1.1.17%2Bbuild.3/Tanvil-1.1.17-3-Mac-Intel.zip) |
+| Windows | x64 / AMD64 | [Windows-x64.zip](https://github.com/Spectrum0529/Tanvil/releases/download/v1.1.17%2Bbuild.3/Tanvil-1.1.17-3-Windows-x64.zip) |
+| Windows | ARM64 | [Windows-ARM64.zip](https://github.com/Spectrum0529/Tanvil/releases/download/v1.1.17%2Bbuild.3/Tanvil-1.1.17-3-Windows-ARM64.zip) |
+| Linux · glibc 2.34+ | x86_64 | [Linux-x64.zip](https://github.com/Spectrum0529/Tanvil/releases/download/v1.1.17%2Bbuild.3/Tanvil-1.1.17-3-Linux-x64.zip) |
+| Linux · glibc 2.28+ | aarch64 | [Linux-ARM64.zip](https://github.com/Spectrum0529/Tanvil/releases/download/v1.1.17%2Bbuild.3/Tanvil-1.1.17-3-Linux-ARM64.zip) |
+
+[安装说明](downloads/README.md) · [SHA-256 校验清单](https://github.com/Spectrum0529/Tanvil/releases/download/v1.1.17%2Bbuild.3/SHA256SUMS) · [MIT 许可证](LICENSE) · [第三方许可](THIRD_PARTY_NOTICES.txt)
+
+两款 Mac 包均在 macOS 15 上实测。11.0 是编译部署目标，未在该版本上实测。Mac 包未做 Apple Developer ID 签名或公证。
 
 ### 快速安装
 
-在下载目录打开终端，执行对应平台的命令。首次安装时，pip 会下载 DuckDB、NumPy 和 Optuna 等依赖。
+先按[校验清单](downloads/SHA256SUMS)核对 ZIP，再完整解压到新的可写文件夹，在 **`requirements.txt` 所在目录**打开终端。首次安装需要联网下载依赖，无需安装 Rust。macOS 或 Linux 使用 Python 3.11 时，请将 `python3.12` 换成 `python3.11`。
 
-**Windows x64 · PowerShell**
+**Windows · PowerShell**
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install .\tanvil-1.1.17-2-cp311-abi3-win_amd64.whl
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip check
+.\.venv\Scripts\python.exe -I demo.py
+.\.venv\Scripts\tanvil.exe ui --workspace tanvil-demo
 ```
 
-**Linux x86-64 · Bash**
+**macOS / Linux · 终端**
 
-```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install ./tanvil-1.1.17-2-cp311-abi3-manylinux_2_34_x86_64.whl
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip check
+.venv/bin/python -I demo.py
+.venv/bin/tanvil ui --workspace tanvil-demo
 ```
 
-如果已有装好依赖的 1.1.17 环境，可直接使用原环境，跳过创建虚拟环境的步骤，在 `pip install` 后加上 `--force-reinstall --no-deps` 即可替换旧安装包。
+工作台页眉应显示 **UI 3**。启动链接含临时令牌，请勿转发。按 `Ctrl+C` 停止服务。已有 1.1.17 环境请先按解压目录 `README.md` 中的「已有 1.1.17 环境」重新安装，再打开原工作区。
 
 ### 使用教程
 
@@ -255,7 +283,7 @@ python3 -m venv .venv
 
 #### 1. 跑两次回测
 
-将下列代码保存为 `demo.py`。它会生成 80 只股票的三年模拟行情。第一条策略偏好过去五天跌幅较大的股票，第二条偏好过去十天涨幅较大的股票。两条策略各自买入信号排名前 10% 的股票。
+解压目录里已有以下 `demo.py` 脚本。它会生成 80 只股票的三年模拟行情。第一条策略偏好过去五天跌幅较大的股票，第二条偏好过去十天涨幅较大的股票。两条策略各自买入信号排名前 10% 的股票。
 
 ```python
 import tanvil as tv
@@ -276,7 +304,7 @@ for spec, trial in zip(strategies, trials):
 | 平台 | 运行脚本 | 打开工作台 |
 | --- | --- | --- |
 | Windows | `.\.venv\Scripts\python.exe -I demo.py` | `.\.venv\Scripts\tanvil.exe ui --workspace tanvil-demo` |
-| Linux | `.venv/bin/python -I demo.py` | `.venv/bin/tanvil ui --workspace tanvil-demo` |
+| macOS / Linux | `.venv/bin/python -I demo.py` | `.venv/bin/tanvil ui --workspace tanvil-demo` |
 
 使用随机种子 42 时，预期输出如下。三列依次为**信号、净收益率、最大回撤**。
 
@@ -297,7 +325,7 @@ momentum(10) +97.44% 5.76%
 
 #### 3. 用后续行情验证选优过程
 
-停止服务后，把下面的独立示例保存为 `study.py`。5 个回看周期搭配 2 种持股比例，共生成 10 个候选策略。每一折先用 252 个交易日的夏普比率选优，隔开 1 个交易日，再用接下来的 126 个交易日检验入选策略。所有测试窗口共用一本样本外（OOS）账本，持仓跨折延续。
+停止服务后，使用解压目录里的 `study.py`。5 个回看周期搭配 2 种持股比例，共生成 10 个候选策略。每一折先用 252 个交易日的夏普比率选优，隔开 1 个交易日，再用接下来的 126 个交易日检验入选策略。所有测试窗口共用一本样本外（OOS）账本，持仓跨折延续。
 
 ```python
 from pathlib import Path
@@ -326,7 +354,7 @@ walk.save_html(root / "reports" / "walk.html")
 | 平台 | 运行研究脚本 | 打开研究工作区 |
 | --- | --- | --- |
 | Windows | `.\.venv\Scripts\python.exe -I study.py` | `.\.venv\Scripts\tanvil.exe ui --workspace tanvil-study` |
-| Linux | `.venv/bin/python -I study.py` | `.venv/bin/tanvil ui --workspace tanvil-study` |
+| macOS / Linux | `.venv/bin/python -I study.py` | `.venv/bin/tanvil ui --workspace tanvil-study` |
 
 预期输出为 `Folds 3`、`OOS +43.59%` 和 `Residual 0`。样本外收益覆盖三段测试窗口。残差单独核对固定的十日动量策略，零表示该策略的归因结果与账本对得上。模拟结果仅用于演示操作流程。
 
