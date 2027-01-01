@@ -4,6 +4,7 @@ import json
 import os
 import platform
 import re
+import runpy
 import subprocess
 import sys
 import sysconfig
@@ -29,7 +30,7 @@ def run(label, *argv, cwd=root, data=b""):
         output = (proc.stderr + proc.stdout).decode("utf-8", "replace")
         frames = re.findall(r'[/\\]([a-z_]+\.py)", line (\d+)', output)
         locations = [name + "@" + line for name, line in frames if name in
-                     {"installed.py", "ledger.py", "math_check.py", "tutorial.py", "safari.py"}]
+                     {"installed.py", "ledger.py", "math_check.py", "tutorial.py", "browser.py"}]
         errors = re.findall(r"^(AssertionError|ImportError|OSError|ValueError|RuntimeError|"
                             r"ModuleNotFoundError|TypeError|KeyError|PermissionError|"
                             r"selenium\.common\.exceptions\.[A-Za-z]+)\b", output, re.M)
@@ -48,18 +49,20 @@ def check_host(host):
     system, arch, tag = {
         "aarch64-apple-darwin": ("darwin", "arm64", "macosx_11_0_arm64"),
         "x86_64-apple-darwin": ("darwin", "x86_64", "macosx_11_0_x86_64"),
+        "x86_64-unknown-linux-gnu": ("linux", "x86_64", "manylinux_2_34_x86_64"),
+        "x86_64-pc-windows-msvc": ("win32", "amd64", "win_amd64"),
         "aarch64-unknown-linux-gnu": ("linux", "aarch64", "linux_aarch64"),
         "aarch64-pc-windows-msvc": ("win32", "arm64", "win_arm64"),
     }[host]
     assert sys.platform == system and platform.machine().lower() == arch
-    assert os.environ["RUNNER_ARCH"] == ("X64" if arch == "x86_64" else "ARM64")
+    assert os.environ["RUNNER_ARCH"] == ("X64" if arch in ("x86_64", "amd64") else "ARM64")
     assert sys.version_info[:2] == (3, 12) and sys.flags.isolated
     if system == "darwin":
         assert run("native process", "sysctl", "-in", "sysctl.proc_translated").strip() in (b"", b"0")
         assert (run("CPU", "sysctl", "-in", "hw.optional.arm64").strip() == b"1") == (arch == "arm64")
         os.environ["MACOSX_DEPLOYMENT_TARGET"] = "11.0"
     if system == "win32":
-        assert sysconfig.get_platform().lower() == "win-arm64"
+        assert sysconfig.get_platform().lower() == "win-" + arch
     return tag
 
 
@@ -76,14 +79,20 @@ def rust(toolchain):
 
 
 def build(work, tag):
-    run("maturin", sys.executable, *flags, "-m", "pip", "install", "--only-binary=:all:", "maturin==1.17.3")
-    extra = ["--compatibility", "linux"] if sys.platform == "linux" else []
-    run("build", "maturin", "build", "--offline", "--locked", "--release", "--strip", *extra, "-o", work)
-    wheel, = work.glob("*.whl")
-    assert wheel.name == "tanvil-1.1.17-cp311-abi3-" + tag + ".whl"
+    binary = tag in ("win_amd64", "manylinux_2_34_x86_64")
+    packages = ["wheel==0.48.0"] if binary else ["wheel==0.48.0", "maturin==1.17.3"]
+    run("packaging", sys.executable, *flags, "-m", "pip", "install", "--only-binary=:all:", *packages)
+    if binary:
+        source, = (root / "wheels").glob(f"*-2-cp311-abi3-{tag}.whl")
+    else:
+        extra = ["--compatibility", "linux"] if sys.platform == "linux" else []
+        run("build", "maturin", "build", "--offline", "--locked", "--release", "--strip", *extra, "-o", work / "raw")
+        source, = (work / "raw").glob(f"*-cp311-abi3-{tag}.whl")
+    wheel = runpy.run_path(str(scripts / "pack.py"))["pack"](source, work, root)
     digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
     (work / "digest").write_text(digest)
-    notice("Built " + tag + " | SHA256 " + digest)
+    js = hashlib.sha256((root / "tanvil/_ui_assets/app.js").read_bytes()).hexdigest()
+    notice("Built " + tag + " | SHA256 " + digest + " | JS " + js)
 
 
 def install(work, version, wheel):
@@ -94,7 +103,7 @@ def install(work, version, wheel):
     pip = [exe, *flags, "-m", "pip", "--isolated"]
     numpy = "2.4.6" if version == "311" else "2.5.5"
     extra = []
-    if sys.platform == "win32" and version == "311":
+    if sys.platform == "win32" and platform.machine().lower() == "arm64" and version == "311":
         os.environ["PYYAML_FORCE_LIBYAML"] = "0"
         extra = ["--no-binary=pyyaml", "pyyaml==6.0.5"]
     run("dependencies " + version, *pip, "install", "--only-binary=:all:", *extra,
@@ -131,7 +140,7 @@ def exercise(exe, wheel, digest, version, folder):
            " | ledgers 6 | residuals 0 | return series 10 | tolerance 1e-12 | tutorials 4 | UI starts 2 | CLI | MCP 24")
 
 
-def main(action, host):
+def main(action, host, *browsers):
     tag = check_host(host)
     work = Path(os.environ["RUNNER_TEMP"]).resolve() / "native"
     toolchain = "1.85.1-" + host
@@ -142,16 +151,20 @@ def main(action, host):
         rust(toolchain)
     elif action == "wheel":
         build(work, tag)
-    elif action == "safari":
-        assert sys.platform == "darwin" and os.environ["HOST_KIND"] == "github-hosted"
-        run("Safari automation", "sudo", "-n", "/usr/bin/safaridriver", "--enable")
+    elif action == "browsers":
+        assert browsers and os.environ["HOST_KIND"] == "github-hosted"
+        if "Safari" in browsers:
+            run("Safari automation", "sudo", "-n", "/usr/bin/safaridriver", "--enable")
         for version in ("311", "312"):
-            exe = work / version / "bin/python"
+            exe = work / version / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
             run("Selenium", exe, *flags, "-m", "pip", "--isolated", "install",
                 "--only-binary=:all:", "selenium==4.55.0")
-            run("Safari " + version, exe, *flags, scripts / "safari.py",
-                cwd=work / version / "双语 研究 É")
-            notice("Safari preview " + version + " | ten trials, two curves, day 511, languages, report, diagnostics, reload, local root only")
+            run("pip check", exe, *flags, "-m", "pip", "check")
+            for name in browsers:
+                output = run(name + " " + version, exe, *flags, scripts / "browser.py", name,
+                             cwd=work / version / "双语 研究 É")
+                number = re.search(rb"(?m)^\d+(?:\.\d+)+", output).group().decode()
+                notice(f"Browser {name} {number} | Python {version} | UI 3 | curves | audit | language | report | diagnostics | reload | origin")
     else:
         assert action in ("311", "312")
         wheel, = work.glob("*.whl")

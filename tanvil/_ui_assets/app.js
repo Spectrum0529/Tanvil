@@ -119,6 +119,8 @@ async function request(route, apply, body, polling = false) {
     if (body) {
       headers["Content-Type"] = "application/json";
       options.method = "POST";
+      options.referrerPolicy = "same-origin";
+      options.referrer = location.origin + "/";
       options.body = JSON.stringify(body);
     }
     const response = await fetch("/api/" + route, options);
@@ -204,7 +206,7 @@ function refresh() {
     $("desk").hidden = $("nav").hidden = false;
     $("sync").className = "";
     ui.write($("sync"), msg("已刷新 {0}", ui.time(new Date(), "time")));
-    $("version").textContent = "v" + data.version + " · UI 2";
+    $("version").textContent = "v" + data.version + " · UI 3";
     $("path").textContent = $("path").title = data.workspace;
     const failed = data.status === "error";
     message("notice", failed ? msg("无法读取台账，请保留原库和 WAL 并检查版本与完整性。 {0}", data.error) : "");

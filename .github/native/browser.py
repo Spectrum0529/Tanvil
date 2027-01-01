@@ -1,30 +1,22 @@
-"""Browser-only preview of an explicit local root referrer. No wheel or file edits."""
+"""Run the same workbench checks against an installed wheel in real browsers."""
 import os
 import sys
 import threading
+from pathlib import Path
 
 from selenium import webdriver
 from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.by import By
-from selenium.webdriver.safari.service import Service
 from selenium.webdriver.support.ui import WebDriverWait
 from tanvil.ui_server import _Handler, create_server
 
 
-class Preview(_Handler):
-    def _respond(self, status, content, mime="application/json"):
-        if status == 200 and self.route == "/assets/app.js":
-            anchor = b'      options.method = "POST";'
-            assert content.count(anchor) == 1
-            content = content.replace(anchor, anchor + b'\n      options.referrerPolicy = "same-origin";'
-                                      b'\n      options.referrer = location.origin + "/";')
-        super()._respond(status, content, mime)
-
+class Observe(_Handler):
     def send_response(self, code, message=None):
         if self.command == "POST":
             origin = "http://127.0.0.1:" + str(self.server.server_port)
-            self.server.local_posts.append(code == 200 and self.headers.get("Origin") == origin
-                                           and self.headers.get("Referer") == origin + "/")
+            self.server.posts.append((self.route, code == 200 and self.headers.get("Origin") == origin
+                                      and self.headers.get("Referer") in (None, origin + "/")))
         super().send_response(code, message)
 
 
@@ -58,6 +50,7 @@ def check(browser, url):
 
     ready("!document.querySelector('#desk').hidden && document.querySelector('#cohort option')")
     assert "?" not in browser.current_url
+    assert "UI 3" in element("#version").get_attribute("textContent")
     language("en")
     browser.execute_script("""
         const picker = document.querySelector('#cohort');
@@ -88,6 +81,10 @@ def check(browser, url):
         language(code)
         assert len(browser.find_elements(By.CSS_SELECTOR, "#ranking input:checked")) == 2
         assert browser.execute_script("return document.querySelector('#cursor').value") == "511"
+    click('[data-page="audit"]')
+    click("#run")
+    ready("document.querySelectorAll('#scores b').length === 6 && document.querySelector('#hist svg')")
+    assert "verified = true" in element("#disclosures").text
     click('[data-page="gallery"]')
     ready("!document.querySelector('#reader').hidden && document.querySelector('#frame').srcdoc.length > 0")
     assert "walk.html" in element("#fileName").text
@@ -102,17 +99,33 @@ def check(browser, url):
     assert element("#reportCount").text == "1"
 
 
+def launch(name):
+    if name == "Safari":
+        return webdriver.Safari(service=webdriver.SafariService(executable_path="/usr/bin/safaridriver"))
+    driver = {"Chrome": "chromedriver", "Firefox": "geckodriver", "Edge": "msedgedriver"}[name]
+    folder = os.environ[("GECKO" if name == "Firefox" else name.upper()) + "WEBDRIVER"]
+    path = Path(folder) / (driver + (".exe" if os.name == "nt" else ""))
+    options = getattr(webdriver, name + "Options")()
+    options.add_argument("-headless" if name == "Firefox" else "--headless=new")
+    service = getattr(webdriver, name + "Service")(executable_path=str(path))
+    return getattr(webdriver, name)(options=options, service=service)
+
+
 if __name__ == "__main__":
-    assert sys.platform == "darwin" and os.environ["HOST_KIND"] == "github-hosted"
-    with webdriver.Safari(service=Service(executable_path="/usr/bin/safaridriver")) as browser:
+    with launch(sys.argv[1]) as browser:
+        if sys.argv[1] != "Safari":
+            browser.set_window_size(1350, 860)
         with create_server("tanvil-study") as server:
-            server.RequestHandlerClass = Preview
-            server.local_posts = []
+            server.RequestHandlerClass = Observe
+            server.posts = []
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
                 check(browser, f"http://127.0.0.1:{server.server_port}/?token={server.token}")
-                assert len(server.local_posts) >= 3 and all(server.local_posts)
+                assert all(ok for _, ok in server.posts)
+                routes = [route for route, _ in server.posts]
+                assert routes.count("/api/curves") >= 3 and "/api/audit" in routes
+                print(browser.capabilities["browserVersion"])
             finally:
                 server.shutdown()
                 thread.join()

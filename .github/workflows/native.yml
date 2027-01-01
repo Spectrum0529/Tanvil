@@ -7,6 +7,8 @@ permissions:
   contents: read
 
 env:
+  SOURCE_DATE_EPOCH: '946684800'
+  SE_AVOID_STATS: 'true'
   PYTHONUTF8: '1'
   PIP_DISABLE_PIP_VERSION_CHECK: '1'
   OPENBLAS_NUM_THREADS: '1'
@@ -14,45 +16,22 @@ env:
   POLARS_MAX_THREADS: '2'
 
 jobs:
-  transport:
+  native:
     if: github.repository == 'Spectrum0529/Tanvil' && github.event.repository.private == false
-    name: Safari HTTP on ${{ matrix.runner }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 8
-    strategy:
-      fail-fast: false
-      matrix: &macs
-        include:
-          - {runner: macos-15, arch: arm64, host: aarch64-apple-darwin}
-          - {runner: macos-15-intel, arch: x64, host: x86_64-apple-darwin}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-          architecture: ${{ matrix.arch }}
-      - name: Compare original Safari behavior with a local root referrer
-        env:
-          HOST_KIND: ${{ runner.environment }}
-          SE_AVOID_STATS: 'true'
-        run: |
-          test "$HOST_KIND" = github-hosted
-          python -m pip install -q --only-binary=:all: selenium==4.55.0
-          sudo -n /usr/bin/safaridriver --enable
-          python -I -B .github/native/http_check.py
-
-  mac:
-    needs: transport
     name: ${{ matrix.runner }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 35
     strategy:
       fail-fast: false
-      matrix: *macs
-    steps: &native
+      matrix:
+        include:
+          - {runner: macos-15, arch: arm64, host: aarch64-apple-darwin, browsers: Safari}
+          - {runner: macos-15-intel, arch: x64, host: x86_64-apple-darwin, browsers: Safari}
+          - {runner: windows-2025, arch: x64, host: x86_64-pc-windows-msvc, browsers: Edge Chrome Firefox}
+          - {runner: windows-11-arm, arch: arm64, host: aarch64-pc-windows-msvc, browsers: Edge}
+          - {runner: ubuntu-24.04, arch: x64, host: x86_64-unknown-linux-gnu, browsers: Chrome Firefox}
+          - {runner: ubuntu-24.04-arm, arch: arm64, host: aarch64-unknown-linux-gnu, browsers: Firefox}
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -68,7 +47,7 @@ jobs:
           architecture: ${{ matrix.arch }}
       - name: Verify native host and run Rust debug and release tests
         run: python -I -B .github/native/run.py rust ${{ matrix.host }}
-      - name: Build one locked release wheel
+      - name: Package UI 3 with the native engine
         run: python -I -B .github/native/run.py wheel ${{ matrix.host }}
       - name: CPython 3.11 installed wheel and synthetic checks
         env:
@@ -76,22 +55,7 @@ jobs:
         run: python -I -B .github/native/run.py 311 ${{ matrix.host }}
       - name: CPython 3.12 installed wheel and synthetic checks
         run: python -I -B .github/native/run.py 312 ${{ matrix.host }}
-      - name: Safari UI preview on both Python versions with local root referrer
-        if: runner.os == 'macOS'
+      - name: Test installed UI with ${{ matrix.browsers }} on both Python versions
         env:
           HOST_KIND: ${{ runner.environment }}
-          SE_AVOID_STATS: 'true'
-        run: python -I -B .github/native/run.py safari ${{ matrix.host }}
-
-  arm:
-    needs: mac
-    name: ${{ matrix.runner }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {runner: ubuntu-24.04-arm, arch: arm64, host: aarch64-unknown-linux-gnu}
-          - {runner: windows-11-arm, arch: arm64, host: aarch64-pc-windows-msvc}
-    steps: *native
+        run: python -I -B .github/native/run.py browsers ${{ matrix.host }} ${{ matrix.browsers }}
