@@ -106,21 +106,39 @@ def arm_linker(work):
     os.environ["RUSTFLAGS"] += f" -Lnative={work}"
 
 
-def macho_summary(data):
+def mac_release_id(binary, tag):
+    # Zig derives LC_UUID before it strips host-specific debug paths.
+    # Preserve the original release ID and sign its first page with Zig's ad hoc layout.
     import struct
-    count, _ = struct.unpack_from("<II", data, 16)
-    offset, end = 32, len(data)
-    result = []
-    clean = bytearray(data)
-    for _ in range(count):
-        cmd, length = struct.unpack_from("<II", data, offset)
-        if cmd == 0x1b:
-            clean[offset+8:offset+24] = bytes(16)
-        if cmd == 0x1d:
-            end, = struct.unpack_from("<I", data, offset+8)
-        result.append(f"{cmd:x}-" + hashlib.sha256(data[offset:offset+length]).hexdigest()[:6])
-        offset += length
-    print("::error::Mach-O", hashlib.sha256(clean[:end]).hexdigest(), *result, flush=True)
+    ids = {"macosx_11_0_arm64": "17a501e77c173af595a5d4df548c95ab",
+           "macosx_11_0_x86_64": "52f586f92172353ebaaa58a39255d1a7"}
+    data = bytearray(binary)
+    offset = 32
+    for _ in range(struct.unpack_from("<I", data, 16)[0]):
+        cmd, size = struct.unpack_from("<II", data, offset)
+        if cmd == 0x1b:  # LC_UUID
+            assert size == 24 and offset + size <= 4096
+            data[offset+8:offset+24] = bytes.fromhex(ids[tag])
+        elif cmd == 0x1d:  # LC_CODE_SIGNATURE, single ad hoc CodeDirectory only
+            start, length = struct.unpack_from("<II", data, offset+8)
+            magic, total, count, slot, index = struct.unpack_from(">5I", data, start)
+            assert (magic, total, count, slot) == (0xfade0cc0, length, 1, 0)
+            directory = start + index
+            magic, _, _, flags, hashes = struct.unpack_from(">5I", data, directory)
+            assert (magic, flags) == (0xfade0c02, 0x20002) and data[directory+36:directory+40] == bytes((32, 2, 0, 12))
+            first = directory + hashes
+            data[first:first+32] = hashlib.sha256(data[:4096]).digest()
+        offset += size
+    return data
+
+
+def windows_summary(data):
+    stamp = data[264:268]
+    code = data[:2986104] + bytes(32) + data[2986136:]
+    print("::error::Binary", len(data), data.count(stamp),
+          hashlib.sha256(code.replace(stamp, bytes(4))).hexdigest(),
+          *(hashlib.sha256(data[a:b]).hexdigest()[:10] for a, b in zip(
+            (1024, 2869760, 2986136, 3356952), (2869760, 2985152, 3356944, len(data)))), flush=True)
 
 
 def checked(path, expected):
@@ -128,12 +146,8 @@ def checked(path, expected):
     digest = hashlib.sha256(data).hexdigest()
     if digest != expected:
         print("::error::Digest mismatch", path.suffix or "engine", digest, flush=True)
-        if data[:4] == b"\xcf\xfa\xed\xfe":
-            macho_summary(data)
-        elif not path.suffix:
-            bounds = (0, 4096, 1 << 20, 2 << 20, 3 << 20, len(data) - 40000, len(data))
-            print("::error::Binary", len(data), *(hashlib.sha256(data[a:b]).hexdigest()[:12]
-                  for a, b in zip(bounds, bounds[1:])), flush=True)
+        if data[:2] == b"MZ":
+            windows_summary(data)
         raise SystemExit(1)
     return digest
 
@@ -172,7 +186,8 @@ def build(work, tag, host, cross, expected):
         if cross:
             with ZipFile(source) as z:
                 module, = (n for n in z.namelist() if n.endswith((".so", ".pyd")))
-                cache.write_bytes(z.read(module))
+                data = z.read(module)
+            cache.write_bytes(mac_release_id(data, tag) if "darwin" in host else data)
             notice("Compiled " + tag + " | SHA256 " + checked(cache, engine_hash))
             return
         checked(cache, engine_hash)
