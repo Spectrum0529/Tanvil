@@ -1,0 +1,64 @@
+name: Native validation
+on:
+  push:
+    branches: [ci/native-1.1.17]
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: '1'
+  PIP_DISABLE_PIP_VERSION_CHECK: '1'
+  OPENBLAS_NUM_THREADS: '1'
+  RAYON_NUM_THREADS: '2'
+  POLARS_MAX_THREADS: '2'
+
+jobs:
+  mac:
+    if: github.repository == 'Spectrum0529/Tanvil' && github.event.repository.private == false
+    name: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: macos-15, arch: arm64, host: aarch64-apple-darwin}
+          - {runner: macos-15-intel, arch: x64, host: x86_64-apple-darwin}
+    steps: &native
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: py311
+        with:
+          python-version: '3.11'
+          architecture: ${{ matrix.arch }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          architecture: ${{ matrix.arch }}
+      - name: Verify native host and run Rust debug and release tests
+        run: python -I -B .github/native/run.py rust ${{ matrix.host }}
+      - name: Build one locked release wheel
+        run: python -I -B .github/native/run.py wheel ${{ matrix.host }}
+      - name: CPython 3.11 installed wheel and synthetic checks
+        env:
+          PY311: ${{ steps.py311.outputs.python-path }}
+        run: python -I -B .github/native/run.py 311 ${{ matrix.host }}
+      - name: CPython 3.12 installed wheel and synthetic checks
+        run: python -I -B .github/native/run.py 312 ${{ matrix.host }}
+
+  arm:
+    needs: mac
+    name: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-24.04-arm, arch: arm64, host: aarch64-unknown-linux-gnu}
+          - {runner: windows-11-arm, arch: arm64, host: aarch64-pc-windows-msvc}
+    steps: *native

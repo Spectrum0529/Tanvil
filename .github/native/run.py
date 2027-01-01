@@ -1,0 +1,160 @@
+"""Build once per native host and exercise the installed wheel in two fresh environments."""
+import hashlib
+import json
+import os
+import platform
+import re
+import subprocess
+import sys
+import sysconfig
+import traceback
+from pathlib import Path
+
+scripts = Path(__file__).resolve().parent
+root = scripts.parents[1]
+flags = ["-I", "-B", "-X", "utf8"]
+stage = "host"
+
+
+def notice(message):
+    print("::notice::" + message, flush=True)
+
+
+def run(label, *argv, cwd=root, data=b""):
+    # Publish only controlled diagnostics, never raw subprocess output or workspace files.
+    global stage
+    stage = label
+    proc = subprocess.run(argv, cwd=cwd, input=data, capture_output=True)
+    if proc.returncode:
+        output = (proc.stderr + proc.stdout).decode("utf-8", "replace")
+        frames = re.findall(r'[/\\]([a-z_]+\.py)", line (\d+)', output)
+        locations = [name + "@" + line for name, line in frames if name in
+                     {"installed.py", "ledger.py", "math_check.py", "tutorial.py"}]
+        errors = re.findall(r"^(AssertionError|ImportError|OSError|ValueError|RuntimeError|"
+                            r"ModuleNotFoundError|TypeError|KeyError|PermissionError)\b", output, re.M)
+        hints = [key for key in ("No matching distribution", "failed to run custom build",
+                                  "linking with", "could not compile", "Library not loaded",
+                                  "DLL load failed", "failed to get", "could not find",
+                                  "not installed", "is not supported", "failed to build")
+                 if key in output]
+        print("::error::", label, proc.returncode, *locations[-3:], *errors[-1:], *hints, flush=True)
+        raise SystemExit(1)
+    return proc.stdout
+
+
+def check_host(host):
+    system, arch, tag = {
+        "aarch64-apple-darwin": ("darwin", "arm64", "macosx_11_0_arm64"),
+        "x86_64-apple-darwin": ("darwin", "x86_64", "macosx_11_0_x86_64"),
+        "aarch64-unknown-linux-gnu": ("linux", "aarch64", "linux_aarch64"),
+        "aarch64-pc-windows-msvc": ("win32", "arm64", "win_arm64"),
+    }[host]
+    assert sys.platform == system and platform.machine().lower() == arch
+    assert os.environ["RUNNER_ARCH"] == ("X64" if arch == "x86_64" else "ARM64")
+    assert sys.version_info[:2] == (3, 12) and sys.flags.isolated
+    if system == "darwin":
+        assert run("native process", "sysctl", "-in", "sysctl.proc_translated").strip() in (b"", b"0")
+        assert (run("CPU", "sysctl", "-in", "hw.optional.arm64").strip() == b"1") == (arch == "arm64")
+        os.environ["MACOSX_DEPLOYMENT_TARGET"] = "11.0"
+    if system == "win32":
+        assert sysconfig.get_platform().lower() == "win-arm64"
+    return tag
+
+
+def rust(toolchain):
+    run("toolchain", "rustup", "toolchain", "install", toolchain, "--profile", "minimal", "--no-self-update")
+    version = run("rustc", "rustc", "-vV").decode()
+    assert version.startswith("rustc 1.85.1 ") and "host: " + toolchain[7:] in version
+    manifest = ["--locked", "--manifest-path", "engine/Cargo.toml"]
+    run("locked dependencies", "cargo", "fetch", *manifest)
+    for mode, extra in [("debug", []), ("release", ["--release"])]:
+        log = run(mode, "cargo", "test", "--offline", *manifest, *extra)
+        assert sum(map(int, re.findall(rb"test result: ok\. (\d+) passed", log))) == 42
+    notice("Native " + toolchain + " | Rust debug 42/42 | release 42/42")
+
+
+def build(work, tag):
+    run("maturin", sys.executable, *flags, "-m", "pip", "install", "--only-binary=:all:", "maturin==1.17.3")
+    extra = ["--compatibility", "linux"] if sys.platform == "linux" else []
+    run("build", "maturin", "build", "--offline", "--locked", "--release", "--strip", *extra, "-o", work)
+    wheel, = work.glob("*.whl")
+    assert wheel.name == "tanvil-1.1.17-cp311-abi3-" + tag + ".whl"
+    digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+    (work / "digest").write_text(digest)
+    notice("Built " + tag + " | SHA256 " + digest)
+
+
+def install(work, version, wheel):
+    interpreter = os.environ["PY311"] if version == "311" else sys.executable
+    venv = work / version
+    run("venv", interpreter, *flags, "-m", "venv", venv)
+    exe = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    pip = [exe, *flags, "-m", "pip", "--isolated"]
+    numpy = "2.4.6" if version == "311" else "2.5.5"
+    extra = []
+    if sys.platform == "win32" and version == "311":
+        os.environ["PYYAML_FORCE_LIBYAML"] = "0"
+        extra = ["--no-binary=pyyaml", "pyyaml==6.0.5"]
+    run("dependencies " + version, *pip, "install", "--only-binary=:all:", *extra,
+        "numpy==" + numpy, "duckdb==2.0.1", "optuna==5.1.0", wheel)
+    run("pip check", *pip, "check")
+    return exe
+
+
+def exercise(exe, wheel, digest, version, folder):
+    folder.mkdir()
+    py = [exe, *flags]
+    cli = exe.with_name("tanvil.exe" if os.name == "nt" else "tanvil")
+    info = json.loads(run("installed", *py, scripts / "installed.py", wheel, root, cwd=folder))
+    assert info["sha256"] == digest and info["machine"].lower() == platform.machine().lower()
+    assert info["python"].startswith("3." + version[1:] + ".") and info["os"] == sys.platform
+    if sys.platform == "darwin":
+        so, = exe.parents[1].glob("lib/python*/site-packages/tanvil/_engine*.so")
+        assert run("Mach-O", "lipo", "-archs", so).decode().strip() == platform.machine()
+        commands = run("load commands", "otool", "-l", so)
+        assert b"minos 11.0" in commands and b"LC_RPATH" not in commands
+        if platform.machine() == "arm64" or b"LC_CODE_SIGNATURE" in commands:
+            run("signature", "codesign", "--verify", "--strict", so)
+    run("SVD", *py, scripts / "math_check.py", cwd=folder)
+    run("ledger", *py, scripts / "ledger.py", cwd=folder)
+    run("tutorial", *py, scripts / "tutorial.py", root, cwd=folder)
+    info_cli = run("CLI", cli, "info", "--workspace", "tanvil-demo", cwd=folder)
+    assert json.loads(info_cli)["research_trials"]["count"] == 3
+    frame = run("MCP", cli, "mcp", "--workspace", "tanvil-study", cwd=folder,
+                data=b'{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' + b"\n")
+    assert frame.count(b"\n") == 1 and len(frame) <= 49152
+    assert len(json.loads(frame)["result"]["tools"]) == 24
+    assert json.loads(run("recheck", *py, scripts / "installed.py", wheel, root, cwd=folder)) == info
+    notice("CPython " + info["python"] + " | SHA256 " + digest +
+           " | ledgers 6 | residuals 0 | return series 10 | tolerance 1e-12 | tutorials 4 | UI starts 2 | CLI | MCP 24")
+
+
+def main(action, host):
+    tag = check_host(host)
+    work = Path(os.environ["RUNNER_TEMP"]).resolve() / "native"
+    toolchain = "1.85.1-" + host
+    os.environ.update(RUSTUP_TOOLCHAIN=toolchain, PYO3_PYTHON=sys.executable,
+                      CARGO_TARGET_DIR=str(work / "target"), CARGO_BUILD_JOBS="3")
+    if action == "rust":
+        work.mkdir()
+        rust(toolchain)
+    elif action == "wheel":
+        build(work, tag)
+    else:
+        assert action in ("311", "312")
+        wheel, = work.glob("*.whl")
+        digest = (work / "digest").read_text()
+        assert hashlib.sha256(wheel.read_bytes()).hexdigest() == digest
+        exe = install(work, action, wheel)
+        exercise(exe, wheel, digest, action, work / action / "双语 研究 É")
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Assertions required")
+    try:
+        main(*sys.argv[1:])
+    except Exception as error:
+        line = [f.lineno for f in traceback.extract_tb(error.__traceback__) if f.filename == __file__][-1]
+        print("::error::", stage, "line", line, type(error).__name__, flush=True)
+        raise SystemExit(1) from None
