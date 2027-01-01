@@ -51,7 +51,7 @@ def check_host(host):
         "x86_64-apple-darwin": ("darwin", "x86_64", "macosx_11_0_x86_64"),
         "x86_64-unknown-linux-gnu": ("linux", "x86_64", "manylinux_2_34_x86_64"),
         "x86_64-pc-windows-msvc": ("win32", "amd64", "win_amd64"),
-        "aarch64-unknown-linux-gnu": ("linux", "aarch64", "linux_aarch64"),
+        "aarch64-unknown-linux-gnu": ("linux", "aarch64", "manylinux_2_28_aarch64"),
         "aarch64-pc-windows-msvc": ("win32", "arm64", "win_arm64"),
     }[host]
     assert sys.platform == system and platform.machine().lower() == arch
@@ -78,15 +78,30 @@ def rust(toolchain):
     notice("Native " + toolchain + " | Rust debug 42/42 | release 42/42")
 
 
-def build(work, tag):
+def build(work, tag, host):
     binary = tag in ("win_amd64", "manylinux_2_34_x86_64")
-    packages = ["wheel==0.48.0"] if binary else ["wheel==0.48.0", "maturin==1.17.3"]
-    run("packaging", sys.executable, *flags, "-m", "pip", "install", "--only-binary=:all:", *packages)
+    packages = [] if binary else ["maturin==1.17.3"]
+    if not binary and os.name != "nt":
+        packages.append("ziglang==0.15.2")
+    run("packaging", sys.executable, *flags, "-m", "pip", "install", "--only-binary=:all:", "wheel==0.48.0", *packages)
     if binary:
         source, = (root / "wheels").glob(f"*-2-cp311-abi3-{tag}.whl")
     else:
-        extra = ["--compatibility", "linux"] if sys.platform == "linux" else []
-        run("build", "maturin", "build", "--offline", "--locked", "--release", "--strip", *extra, "-o", work / "raw")
+        cargo = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
+        # Give compiler source paths the same names on clean builds.
+        prefix = Path(r"build\win\cargo" if os.name == "nt" else "/build/cargo")
+        os.environ["RUSTFLAGS"] = f"--remap-path-prefix={cargo}={prefix} --remap-path-prefix={root}=/build/src"
+        if os.name == "nt":
+            os.environ["_LINK_"] = "/DEBUG:NONE /Brepro"
+            extra = []
+        else:
+            import ziglang
+            os.environ["PATH"] = str(Path(ziglang.__file__).parent) + os.pathsep + os.environ["PATH"]
+            extra = ["--zig"]
+            if sys.platform == "linux":
+                extra.extend(["--compatibility", "manylinux_2_28"])
+        run("build", "maturin", "build", "--offline", "--locked", "--release", "--strip",
+            "--target", host, *extra, "-o", work / "raw")
         source, = (work / "raw").glob(f"*-cp311-abi3-{tag}.whl")
     wheel = runpy.run_path(str(scripts / "pack.py"))["pack"](source, work, root)
     digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
@@ -136,7 +151,7 @@ def exercise(exe, wheel, digest, version, folder):
     assert frame.count(b"\n") == 1 and len(frame) <= 49152
     assert len(json.loads(frame)["result"]["tools"]) == 24
     assert json.loads(run("recheck", *py, scripts / "installed.py", wheel, root, cwd=folder)) == info
-    notice("CPython " + info["python"] + " | SHA256 " + digest +
+    notice("CPython " + info["python"] + " | SHA256 " + digest + " | Engine " + info["engine"] +
            " | ledgers 6 | residuals 0 | return series 10 | tolerance 1e-12 | tutorials 4 | UI starts 2 | CLI | MCP 24")
 
 
@@ -150,7 +165,7 @@ def main(action, host, *browsers):
         work.mkdir()
         rust(toolchain)
     elif action == "wheel":
-        build(work, tag)
+        build(work, tag, host)
     elif action == "browsers":
         assert browsers and os.environ["HOST_KIND"] == "github-hosted"
         if "Safari" in browsers:
