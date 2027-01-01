@@ -14,17 +14,44 @@ env:
   POLARS_MAX_THREADS: '2'
 
 jobs:
-  mac:
+  transport:
     if: github.repository == 'Spectrum0529/Tanvil' && github.event.repository.private == false
+    name: Safari HTTP on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix: &macs
+        include:
+          - {runner: macos-15, arch: arm64, host: aarch64-apple-darwin}
+          - {runner: macos-15-intel, arch: x64, host: x86_64-apple-darwin}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          architecture: ${{ matrix.arch }}
+      - name: Check same-origin requests with the original HTTP handler
+        env:
+          HOST_KIND: ${{ runner.environment }}
+          SE_AVOID_STATS: 'true'
+        run: |
+          test "$HOST_KIND" = github-hosted
+          python -m pip install -q --only-binary=:all: selenium==4.55.0
+          sudo -n /usr/bin/safaridriver --enable
+          python -I -B .github/native/http_check.py
+
+  mac:
+    needs: transport
     name: ${{ matrix.runner }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - {runner: macos-15, arch: arm64, host: aarch64-apple-darwin}
-          - {runner: macos-15-intel, arch: x64, host: x86_64-apple-darwin}
+      matrix: *macs
     steps: &native
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
