@@ -151,7 +151,7 @@ def main(action, host):
                 "--only-binary=:all:", "selenium==4.55.0")
             run("Safari " + version, exe, *flags, scripts / "safari.py",
                 cwd=work / version / "双语 研究 É")
-            notice("Safari " + version + " | ten trials, two curves, drawdown, languages, report, diagnostics, reload")
+            notice("Safari preview " + version + " | ten trials, two curves, day 511, languages, report, diagnostics, reload, local root only")
     else:
         assert action in ("311", "312")
         wheel, = work.glob("*.whl")

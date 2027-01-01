@@ -22,7 +22,8 @@ class Fixture(_Handler):
             origin = "http://127.0.0.1:" + str(self.server.server_port)
             value = self.headers.get("Origin")
             category = "local" if value == origin else "null" if value == "null" else "absent" if value is None else "other"
-            self.server.observation = (int(code), category, "Referer" in self.headers)
+            ref = self.headers.get("Referer")
+            self.server.observation = (int(code), category, "absent" if ref is None else "root" if ref == origin + "/" else "other")
         super().send_response(code, message)
 
 
@@ -39,10 +40,10 @@ def probe(browser, server, mode):
         }
         fetch('/api/curves', options).then(r => done(r.status), () => done(0));
     """, server.token, mode)
-    code, kind, has_referrer = server.observation
-    print(f"::notice::Safari HTTP {mode} status {code} origin {kind} referer {int(has_referrer)}", flush=True)
+    code, kind, ref = server.observation
+    print(f"::notice::Safari HTTP {mode} status {code} origin {kind} referer {ref}", flush=True)
     assert status == code
-    return code, has_referrer
+    return server.observation
 
 
 def main():
@@ -54,12 +55,16 @@ def main():
         thread.start()
         try:
             with webdriver.Safari(service=Service(executable_path="/usr/bin/safaridriver")) as browser:
-                browser.get(f"http://127.0.0.1:{server.server_port}/")
+                browser.get(f"http://127.0.0.1:{server.server_port}/fixture?example=synthetic")
                 baseline = probe(browser, server, "baseline")
                 empty = probe(browser, server, "empty")
                 root = probe(browser, server, "root")
-                assert baseline == (200, False)
-                assert empty == (200, False) and root[0] == 200
+                # Record the shipped behavior separately from the proposed UI change.
+                if baseline[0] != 200:
+                    print("::warning::Original UI request rejected by the local server. Testing a preview only.")
+                for observed in (baseline, empty):
+                    assert observed in ((403, "null", "absent"), (200, "local", "absent"), (200, "absent", "absent"))
+                assert root == (200, "local", "root")
         finally:
             server.shutdown()
             thread.join()

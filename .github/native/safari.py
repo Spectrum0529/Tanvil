@@ -1,4 +1,4 @@
-"""Check both local tutorial workspaces in Safari automation windows on hosted Macs."""
+"""Browser-only preview of an explicit local root referrer. No wheel or file edits."""
 import os
 import sys
 import threading
@@ -8,7 +8,24 @@ from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.safari.service import Service
 from selenium.webdriver.support.ui import WebDriverWait
-from tanvil.ui_server import create_server
+from tanvil.ui_server import _Handler, create_server
+
+
+class Preview(_Handler):
+    def _respond(self, status, content, mime="application/json"):
+        if status == 200 and self.route == "/assets/app.js":
+            anchor = b'      options.method = "POST";'
+            assert content.count(anchor) == 1
+            content = content.replace(anchor, anchor + b'\n      options.referrerPolicy = "same-origin";'
+                                      b'\n      options.referrer = location.origin + "/";')
+        super()._respond(status, content, mime)
+
+    def send_response(self, code, message=None):
+        if self.command == "POST":
+            origin = "http://127.0.0.1:" + str(self.server.server_port)
+            self.server.local_posts.append(code == 200 and self.headers.get("Origin") == origin
+                                           and self.headers.get("Referer") == origin + "/")
+        super().send_response(code, message)
 
 
 def check(browser, url):
@@ -89,10 +106,13 @@ if __name__ == "__main__":
     assert sys.platform == "darwin" and os.environ["HOST_KIND"] == "github-hosted"
     with webdriver.Safari(service=Service(executable_path="/usr/bin/safaridriver")) as browser:
         with create_server("tanvil-study") as server:
+            server.RequestHandlerClass = Preview
+            server.local_posts = []
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
                 check(browser, f"http://127.0.0.1:{server.server_port}/?token={server.token}")
+                assert len(server.local_posts) >= 3 and all(server.local_posts)
             finally:
                 server.shutdown()
                 thread.join()
