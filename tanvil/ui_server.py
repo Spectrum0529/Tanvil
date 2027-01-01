@@ -16,6 +16,7 @@ from ._local_json import _finite, _unique
 _ASSETS = {
     "/": ("index.html", "text/html"),
     "/assets/style.css": ("style.css", "text/css"),
+    "/assets/i18n.js": ("i18n.js", "text/javascript"),
     "/assets/app.js": ("app.js", "text/javascript"),
     "/assets/factors.js": ("factors.js", "text/javascript"),
 }

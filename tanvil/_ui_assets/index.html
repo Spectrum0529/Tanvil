@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Tanvil · 研究工作台</title>
   <link rel="stylesheet" href="/assets/style.css">
+  <script defer src="/assets/i18n.js"></script>
   <script defer src="/assets/factors.js"></script>
   <script defer src="/assets/app.js"></script>
 </head>
@@ -24,7 +25,13 @@
       <button data-page="diagnostics"><svg viewBox="0 0 24 24"><path d="M3 4v16h18M7 8h10M7 12h6M7 16h13"/></svg>诊断视图</button>
       <button data-page="memory"><svg viewBox="0 0 24 24"><path d="M5 3h15v18H5zM9 3v18M3 7h4M3 12h4M3 17h4M12 8h5M12 12h4"/></svg>研究记忆</button>
     </nav>
-    <div class="row seal"><span class="status">本地只读</span><span id="version"></span></div>
+    <div class="row seal">
+      <span class="status">本地只读</span><span id="version"></span>
+      <div id="language" class="switch" role="group" aria-label="界面语言">
+        <button type="button" id="langEn" lang="en" aria-label="English">EN</button>
+        <button type="button" id="langZh" lang="zh-CN" aria-label="简体中文">中文</button>
+      </div>
+    </div>
   </div>
 </header>
 <main class="wrap">

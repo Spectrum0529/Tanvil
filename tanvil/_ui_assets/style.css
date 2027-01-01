@@ -27,7 +27,11 @@ select{padding-right:6px;height:34px}
 main{padding:18px 0 48px}
 .mast{background:white;border-bottom:1px solid var(--line)}
 .brand{font:bold 25px "Segoe UI",sans-serif;letter-spacing:-1px;gap:8px;margin-right:16px}
-.seal{margin-left:auto;color:var(--muted);font:13px var(--mono)}
+.seal{margin-left:auto;color:var(--muted);font:12px var(--mono);gap:10px}
+#language button{font:600 13px/1.4 "Segoe UI","Microsoft YaHei",sans-serif;min-width:42px;padding:5px 8px}
+#language button[aria-pressed=true]{color:white;background:var(--blue)}
+#language button:focus-visible{outline-offset:1px}
+#version:empty{display:none}
 .status{display:flex;align-items:center;gap:6px;font:13px "Microsoft YaHei",sans-serif;color:var(--teal);padding-right:14px;border-right:1px solid var(--line)}
 .status:before{content:"";width:7px;height:7px;border-radius:50%;background:#10a589}
 nav{display:flex;gap:clamp(10px,1.4vw,24px)}
@@ -213,7 +217,7 @@ iframe{width:100%;height:68vh;border:1px solid var(--line);margin-top:14px;borde
 #decisionView details{margin-top:14px}
 #decisionView code{color:var(--blue)}
 #decisionView .account dd{min-width:0}
-@media(max-width:1250px){nav{gap:10px}.brand{margin-right:4px}nav button{font-size:14px;gap:5px}}
+@media(max-width:1450px){nav{gap:10px}.brand{margin-right:4px}nav button{font-size:14px;gap:5px}}
 @media(max-width:860px){
   #decisions{grid-template-columns:minmax(0,1fr);gap:16px;padding:16px}
   #decisionList{display:flex;overflow:auto}
@@ -228,8 +232,9 @@ iframe{width:100%;height:68vh;border:1px solid var(--line);margin-top:14px;borde
   #decisionView .foldNav button{padding:6px 8px}
 }
 .memoryEntries .evidence{margin-top:7px;gap:8px}
-@media(max-width:1100px){
-  .mast>.row{padding-top:10px;gap:0}
+@media(max-width:1290px){
+  .mast>.row{padding-block:10px;gap:0}
+  .mast>.row:has(nav:not([hidden])){padding-bottom:0}
   nav{width:100%;order:3;justify-content:space-between;gap:0}
   nav button{height:48px}
   .stats>*{gap:6px}
@@ -243,6 +248,7 @@ iframe{width:100%;height:68vh;border:1px solid var(--line);margin-top:14px;borde
   #memoryView{grid-template-columns:minmax(0,1fr)}
   .wrap{width:93%}
   nav button{font-size:14px;gap:4px;padding:0 2px}
+  nav button svg{display:none}
   main{padding-top:12px}
   h1{font-size:18px}
   .workspace{margin-bottom:10px}
@@ -309,9 +315,15 @@ iframe{width:100%;height:68vh;border:1px solid var(--line);margin-top:14px;borde
   .signedRow.pair{grid-template-columns:40px minmax(0,1fr) 124px;gap:4px}
   .signedRow b{font-size:12px}
 }
-@media(max-width:370px){
+@media(max-width:535px){
+  .seal{gap:6px}
+  #version{display:none}
+  .status{padding:0;border:0;font-size:12px}
+  .brand{font-size:21px;gap:6px;margin:0}
+  .brand svg{width:26px;height:26px}
+  nav button{font-size:12px}
   .stats{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:6px}
-  .stats>*{flex-direction:row;justify-content:center;gap:4px}
+  .stats>*{justify-content:center;gap:2px}
   .stats>*:nth-child(4){border:0}
 }
 
@@ -327,6 +339,13 @@ iframe{width:100%;height:68vh;border:1px solid var(--line);margin-top:14px;borde
 .stressGain.strong{background:#b5e4d4}
 .stressLoss{background:#fff0e6;color:#8a3418}
 .stressLoss.strong{background:#ffd3be}
+@media(max-width:370px){
+  .seal{gap:4px}
+  .seal .status{font-size:11px;gap:4px}
+  #language button{min-width:36px;padding-inline:4px}
+  .brand{font-size:19px}
+  .brand svg{width:22px}
+}
 @media(max-width:620px){
   .riskHistory>div{grid-template-columns:minmax(0,1fr) auto}
   .riskHistory svg,.riskHistory input{grid-column:1/-1;grid-row:2}
