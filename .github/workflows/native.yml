@@ -1,52 +1,23 @@
-name: Verify delivery archives
+name: Install public release downloads
 on:
   push:
-    branches: [ci/native-1.1.17]
+    branches: [ci/release-1.1.17-build.3]
 
 permissions:
   contents: read
 
 env:
-  ENGINE_KEY: tanvil-engine-${{ github.run_id }}-${{ github.run_attempt }}-
-  SOURCE_DATE_EPOCH: '946684800'
   SE_AVOID_STATS: 'true'
   PYTHONUTF8: '1'
   PIP_DISABLE_PIP_VERSION_CHECK: '1'
+  PIP_NO_CACHE_DIR: '1'
   OPENBLAS_NUM_THREADS: '1'
   RAYON_NUM_THREADS: '2'
   POLARS_MAX_THREADS: '2'
 
 jobs:
-  engine:
+  public:
     if: github.repository == 'Spectrum0529/Tanvil' && github.event.repository.private == false
-    name: Build ${{ matrix.host }}
-    runs-on: ${{ matrix.builder }}
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {builder: ubuntu-24.04, host: aarch64-apple-darwin}
-          - {builder: ubuntu-24.04, host: x86_64-apple-darwin}
-          - {builder: ubuntu-24.04, host: aarch64-unknown-linux-gnu}
-          - {builder: windows-2025-vs2026, host: aarch64-pc-windows-msvc}
-    steps:
-      - &checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-      - run: python -I -B .github/native/run.py cross ${{ matrix.host }}
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: verified-engine
-          key: ${{ env.ENGINE_KEY }}${{ matrix.host }}
-
-  native:
-    needs: engine
     name: ${{ matrix.runner }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
@@ -54,20 +25,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {runner: macos-15, arch: arm64, host: aarch64-apple-darwin, browsers: Safari}
-          - {runner: macos-15-intel, arch: x64, host: x86_64-apple-darwin, browsers: Safari}
-          - {runner: windows-2025, arch: x64, host: x86_64-pc-windows-msvc, browsers: Edge Chrome Firefox}
-          - {runner: windows-11-arm, arch: arm64, host: aarch64-pc-windows-msvc, browsers: Edge}
-          - {runner: ubuntu-24.04, arch: x64, host: x86_64-unknown-linux-gnu, browsers: Chrome Firefox}
-          - {runner: ubuntu-24.04-arm, arch: arm64, host: aarch64-unknown-linux-gnu, browsers: Firefox}
+          - {runner: macos-15, kit: Mac-Apple-Silicon, arch: arm64, host: aarch64-apple-darwin, browsers: Safari}
+          - {runner: macos-15-intel, kit: Mac-Intel, arch: x64, host: x86_64-apple-darwin, browsers: Safari}
+          - {runner: windows-2025, kit: Windows-x64, arch: x64, host: x86_64-pc-windows-msvc, browsers: Edge Chrome Firefox}
+          - {runner: windows-11-arm, kit: Windows-ARM64, arch: arm64, host: aarch64-pc-windows-msvc, browsers: Edge}
+          - {runner: ubuntu-24.04, kit: Linux-x64, arch: x64, host: x86_64-unknown-linux-gnu, browsers: Chrome Firefox}
+          - {runner: ubuntu-24.04-arm, kit: Linux-ARM64, arch: arm64, host: aarch64-unknown-linux-gnu, browsers: Firefox}
     steps:
-      - *checkout
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: matrix.host != 'x86_64-pc-windows-msvc' && matrix.host != 'x86_64-unknown-linux-gnu'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: verified-engine
-          key: ${{ env.ENGINE_KEY }}${{ matrix.host }}
-          fail-on-cache-miss: true
+          persist-credentials: false
+          fetch-depth: 1
+          sparse-checkout: |
+            .github/native
+            tanvil
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         id: py311
         with:
@@ -77,10 +48,41 @@ jobs:
         with:
           python-version: '3.12'
           architecture: ${{ matrix.arch }}
-      - name: Verify native host and run Rust debug and release tests
-        run: python -I -B .github/native/run.py rust ${{ matrix.host }}
-      - name: Reproduce and check the delivery wheel and ZIP
-        run: python -I -B .github/native/run.py wheel ${{ matrix.host }}
+      - name: Download public ZIP and instructions without authentication
+        env:
+          KIT: ${{ matrix.kit }}
+        shell: python {0}
+        run: |
+          import hashlib, os, time, urllib.request
+          from pathlib import Path
+          from urllib.parse import urlsplit
+
+          base = "https://github.com/Spectrum0529/Tanvil/releases/download/v1.1.17%2Bbuild.3/"
+          def fetch(name, digest):
+              for attempt in range(3):
+                  try:
+                      with urllib.request.urlopen(base + name, timeout=50) as response:
+                          src = urlsplit(response.url)
+                          data = response.read(3000001)
+                      break
+                  except OSError:
+                      if attempt == 2:
+                          raise SystemExit("Public download failed: " + name) from None
+                      time.sleep(3)
+              assert src.scheme == "https" and src.hostname in {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
+              assert len(data) <= 3000000 and hashlib.sha256(data).hexdigest() == digest
+              return data
+
+          assert __debug__
+          manifest = fetch("SHA256SUMS", "ba0ff5a00d835e32a46f0f2ed133da5418ef166152d0b7707e2a4ce89ebc3d53")
+          guide = fetch("README.md", "c91296b2dfdc35893f48426616c97c92fd9b0d0033e37e647ff11260c8b1238a")
+          name = "Tanvil-1.1.17-3-" + os.environ["KIT"] + ".zip"
+          digest, = [h for h, f in map(str.split, manifest.decode("ascii").splitlines()) if f == name]
+          assert name.encode() in guide
+          dest = Path(os.environ["RUNNER_TEMP"]) / "native"
+          dest.mkdir()
+          (dest / "kit.zip").write_bytes(fetch(name, digest))
+          print("::notice::Public ZIP", name, digest, "| README and SHA256SUMS verified")
       - name: CPython 3.11 installed wheel and synthetic checks
         env:
           PY311: ${{ steps.py311.outputs.python-path }}
@@ -91,26 +93,3 @@ jobs:
         env:
           HOST_KIND: ${{ runner.environment }}
         run: python -I -B .github/native/run.py browsers ${{ matrix.host }} ${{ matrix.browsers }}
-
-  cleanup:
-    if: always() && github.repository == 'Spectrum0529/Tanvil' && github.event.repository.private == false
-    needs: [engine, native]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: write
-    steps:
-      - name: Delete and verify only this run's engine caches
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          test "$ENGINE_KEY" = "tanvil-engine-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-"
-          list_engines() {
-            gh cache list --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key "$ENGINE_KEY" --json id --jq '.[].id'
-          }
-          ids=$(list_engines)
-          for id in $ids; do gh cache delete "$id" --repo "$GITHUB_REPOSITORY"; done
-          remaining=$(list_engines)
-          test -z "$remaining"
-          echo "::notice::Engine caches remaining 0"
