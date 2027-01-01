@@ -40,7 +40,7 @@ def run(label, *argv, cwd=root, data=b""):
                                   "DLL load failed", "failed to get", "could not find",
                                   "not installed", "is not supported", "failed to build")
                  if key in output]
-        counts = re.findall(r"^View counts \d+ \d+ \d+ \d+$", output, re.M)
+        counts = re.findall(r"^View counts \d+ \d+ \d+ \d+$|\bLNK\d{4}\b", output, re.M)[:3]
         print("::error::", label, proc.returncode, *locations[-3:], *errors[-1:], *hints, *counts, flush=True)
         raise SystemExit(1)
     return proc.stdout
@@ -85,9 +85,14 @@ def rust(toolchain, target=None):
 
 
 def checked(path, expected):
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    data = path.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
     if digest != expected:
         print("::error::Digest mismatch", path.suffix or "engine", digest, flush=True)
+        if not path.suffix:
+            bounds = (0, 4096, 1 << 20, 2 << 20, 3 << 20, len(data) - 40000, len(data))
+            print("::error::Binary", len(data), *(hashlib.sha256(data[a:b]).hexdigest()[:12]
+                  for a, b in zip(bounds, bounds[1:])), flush=True)
         raise SystemExit(1)
     return digest
 
@@ -108,11 +113,13 @@ def build(work, tag, host, cross, expected):
         prefix = Path(r"build\win\cargo" if os.name == "nt" else "/build/cargo")
         os.environ["RUSTFLAGS"] = f"--remap-path-prefix={cargo}={prefix} --remap-path-prefix={root}=/build/src"
         if os.name == "nt":
-            os.environ["_LINK_"] = "/MACHINE:ARM64 /DEBUG:NONE /Brepro"
+            os.environ["_LINK_"] = "/DEBUG:NONE /Brepro"
             extra = []
         else:
             import ziglang
-            os.environ["PATH"] = str(Path(ziglang.__file__).parent) + os.pathsep + os.environ["PATH"]
+            zig = Path(ziglang.__file__).parent
+            os.environ["ZIG_EXECUTABLE"] = str(zig / "zig")
+            os.environ["PATH"] = str(zig) + os.pathsep + os.environ["PATH"]
             extra = ["--zig"]
             if "linux" in host:
                 extra.extend(["--compatibility", "manylinux_2_28"])

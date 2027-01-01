@@ -47,7 +47,6 @@ jobs:
 
   native:
     needs: engine
-    if: always() && !cancelled() && github.repository == 'Spectrum0529/Tanvil' && github.event.repository.private == false
     name: ${{ matrix.runner }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
