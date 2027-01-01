@@ -29,9 +29,10 @@ def run(label, *argv, cwd=root, data=b""):
         output = (proc.stderr + proc.stdout).decode("utf-8", "replace")
         frames = re.findall(r'[/\\]([a-z_]+\.py)", line (\d+)', output)
         locations = [name + "@" + line for name, line in frames if name in
-                     {"installed.py", "ledger.py", "math_check.py", "tutorial.py"}]
+                     {"installed.py", "ledger.py", "math_check.py", "tutorial.py", "safari.py"}]
         errors = re.findall(r"^(AssertionError|ImportError|OSError|ValueError|RuntimeError|"
-                            r"ModuleNotFoundError|TypeError|KeyError|PermissionError)\b", output, re.M)
+                            r"ModuleNotFoundError|TypeError|KeyError|PermissionError|"
+                            r"selenium\.common\.exceptions\.[A-Za-z]+)\b", output, re.M)
         hints = [key for key in ("No matching distribution", "failed to run custom build",
                                   "linking with", "could not compile", "Library not loaded",
                                   "DLL load failed", "failed to get", "could not find",
@@ -140,6 +141,16 @@ def main(action, host):
         rust(toolchain)
     elif action == "wheel":
         build(work, tag)
+    elif action == "safari":
+        assert sys.platform == "darwin" and os.environ["HOST_KIND"] == "github-hosted"
+        run("Safari automation", "sudo", "-n", "/usr/bin/safaridriver", "--enable")
+        for version in ("311", "312"):
+            exe = work / version / "bin/python"
+            run("Selenium", exe, *flags, "-m", "pip", "--isolated", "install",
+                "--only-binary=:all:", "selenium==4.55.0")
+            run("Safari " + version, exe, *flags, scripts / "safari.py",
+                cwd=work / version / "双语 研究 É")
+            notice("Safari " + version + " | ten trials, two curves, drawdown, languages, report, diagnostics, reload")
     else:
         assert action in ("311", "312")
         wheel, = work.glob("*.whl")

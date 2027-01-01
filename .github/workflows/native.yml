@@ -49,6 +49,12 @@ jobs:
         run: python -I -B .github/native/run.py 311 ${{ matrix.host }}
       - name: CPython 3.12 installed wheel and synthetic checks
         run: python -I -B .github/native/run.py 312 ${{ matrix.host }}
+      - name: Safari interaction on both Python versions
+        if: runner.os == 'macOS'
+        env:
+          HOST_KIND: ${{ runner.environment }}
+          SE_AVOID_STATS: 'true'
+        run: python -I -B .github/native/run.py safari ${{ matrix.host }}
 
   arm:
     needs: mac
