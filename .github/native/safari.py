@@ -4,6 +4,7 @@ import sys
 import threading
 
 from selenium import webdriver
+from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.safari.service import Service
 from selenium.webdriver.support.ui import WebDriverWait
@@ -13,6 +14,7 @@ from tanvil.ui_server import create_server
 def check(browser, url):
     browser.get(url)
     wait = WebDriverWait(browser, 25)
+
     def element(css):
         return browser.find_element(By.CSS_SELECTOR, css)
 
@@ -22,7 +24,16 @@ def check(browser, url):
         target.click()
 
     def ready(expression):
-        return wait.until(lambda b: b.execute_script("return " + expression))
+        # Keep DOM objects (especially SVG nodes) inside WebKit.
+        try:
+            return wait.until(lambda b: b.execute_script("return Boolean(" + expression + ")"))
+        except TimeoutException:
+            counts = browser.execute_script("""
+                return ['#ranking input:checked', '#legend button', '#plot svg', '#problem:not([hidden])']
+                    .map(s => document.querySelectorAll(s).length)
+            """)
+            print("View counts", *map(int, counts), flush=True)
+            raise
 
     def language(code):
         click("#langEn" if code == "en" else "#langZh")
@@ -33,21 +44,33 @@ def check(browser, url):
     language("en")
     browser.execute_script("""
         const picker = document.querySelector('#cohort');
-        picker.selectedIndex = [...picker.options].findIndex(o => o.text.startsWith('full'));
-        picker.dispatchEvent(new Event('change'));
+        const index = [...picker.options].findIndex(o => o.text.startsWith('full'));
+        if (index !== picker.selectedIndex) {
+            picker.selectedIndex = index;
+            picker.dispatchEvent(new Event('change'));
+        }
     """)
     ready("document.querySelectorAll('#ranking input').length === 10")
-    if element("#clear").is_enabled():
-        click("#clear")
+    ready("document.querySelectorAll('#ranking input:checked').length === 3")
+    ready("document.querySelectorAll('#legend button').length === 3")
+    click("#clear")
+    ready("document.querySelectorAll('#ranking input:checked').length === 0")
     for i in (1, 2):
         click(f"#ranking tr:nth-child({i}) input")
-    ready("!document.querySelector('#worst').disabled && document.querySelector('#plot svg')")
+        ready(f"document.querySelectorAll('#ranking input:checked').length === {i}")
+        ready(f"document.querySelectorAll('#legend button').length === {i}")
+        ready("!document.querySelector('#worst').disabled")
+        ready("document.querySelector('#plot svg path')")
+    # Both highest-Sharpe paths in the public synthetic study bottom on day 511.
+    if element("#latest").is_enabled():
+        click("#latest")
+    ready("document.querySelector('#cursor').value === '755'")
     click("#worst")
-    day = element("#cursor").get_property("value")
+    ready("document.querySelector('#cursor').value === '511'")
     for code in ("zh-CN", "en"):
         language(code)
         assert len(browser.find_elements(By.CSS_SELECTOR, "#ranking input:checked")) == 2
-        assert element("#cursor").get_property("value") == day
+        assert browser.execute_script("return document.querySelector('#cursor').value") == "511"
     click('[data-page="gallery"]')
     ready("!document.querySelector('#reader').hidden && document.querySelector('#frame').srcdoc.length > 0")
     assert "walk.html" in element("#fileName").text

@@ -38,7 +38,8 @@ def run(label, *argv, cwd=root, data=b""):
                                   "DLL load failed", "failed to get", "could not find",
                                   "not installed", "is not supported", "failed to build")
                  if key in output]
-        print("::error::", label, proc.returncode, *locations[-3:], *errors[-1:], *hints, flush=True)
+        counts = re.findall(r"^View counts \d+ \d+ \d+ \d+$", output, re.M)
+        print("::error::", label, proc.returncode, *locations[-3:], *errors[-1:], *hints, *counts, flush=True)
         raise SystemExit(1)
     return proc.stdout
 
