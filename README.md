@@ -1,6 +1,6 @@
 # <img src="tanvil.svg" alt="" width="32" height="32"> Tanvil
 
-[简体中文](README.zh-CN.md) · [Download](#download) · [Quickstart](#quickstart) · [Full tutorial](docs/tutorial.md)
+[中文](README.zh-CN.md) · [Download](#download) · [Quickstart](#quickstart) · [Tutorial](docs/tutorial.md)
 
 **Backtest US stocks and options in Python.** Tanvil tracks positions, cash, fees and financing on one USD ledger. Compare strategies in a local, read-only workbench and trace returns back to individual holdings.
 

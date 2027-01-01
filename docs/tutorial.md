@@ -1,6 +1,6 @@
 # Tanvil tutorial
 
-[简体中文](tutorial.zh-CN.md) · [Download](../README.md#download) · [Quickstart](../README.md#quickstart) · [Installation guide](../downloads/README.md)
+[中文](tutorial.zh-CN.md) · [Download](../README.md#download) · [Quickstart](../README.md#quickstart) · [Install help](../downloads/README.md)
 
 Start in the folder where you created `.venv`. Use the same terminal for each step so relative paths point to the same workspace. The examples use simulated data and require no market subscription.
 
