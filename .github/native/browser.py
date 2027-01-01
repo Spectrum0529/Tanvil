@@ -46,11 +46,11 @@ def check(browser, url):
 
     def language(code):
         click("#langEn" if code == "en" else "#langZh")
-        wait.until(lambda b: b.find_element(By.TAG_NAME, "html").get_attribute("lang") == code)
+        wait.until(lambda b: b.execute_script("return document.documentElement.lang") == code)
 
-    ready("!document.querySelector('#desk').hidden && document.querySelector('#cohort option')")
+    ready("!document.querySelector('#desk').hidden && document.querySelector('#cohort option')"
+          " && document.querySelector('#version').textContent.endsWith('UI 3')")
     assert "?" not in browser.current_url
-    assert "UI 3" in element("#version").get_attribute("textContent")
     language("en")
     browser.execute_script("""
         const picker = document.querySelector('#cohort');
@@ -79,8 +79,8 @@ def check(browser, url):
     ready("document.querySelector('#cursor').value === '511'")
     for code in ("zh-CN", "en"):
         language(code)
-        assert len(browser.find_elements(By.CSS_SELECTOR, "#ranking input:checked")) == 2
-        assert browser.execute_script("return document.querySelector('#cursor').value") == "511"
+        assert browser.execute_script("return document.querySelectorAll('#ranking input:checked').length === 2"
+                                      " && document.querySelector('#cursor').value === '511'")
     click('[data-page="audit"]')
     click("#run")
     ready("document.querySelectorAll('#scores b').length === 6 && document.querySelector('#hist svg')")
@@ -95,7 +95,7 @@ def check(browser, url):
     language("en")
     browser.refresh()
     ready("!document.querySelector('#desk').hidden && document.querySelector('#cohort option')")
-    assert element("html").get_attribute("lang") == "en"
+    assert browser.execute_script("return document.documentElement.lang") == "en"
     assert element("#reportCount").text == "1"
 
 
