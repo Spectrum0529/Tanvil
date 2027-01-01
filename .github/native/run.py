@@ -85,22 +85,25 @@ def rust(toolchain, target=None):
 
 
 def arm_linker(work):
-    # Use the target libraries and linker from the same public MSVC 14.51 release.
+    # Match the MSVC 14.51 linker and its ARM64 import libraries independent of the runner image.
     from urllib.request import urlopen
-    parts = (
-        ("Tools.HostX64.TargetX64", "bin/Hostx64/x64", "1a3f7ee8-40b3-467a-bca3-18a23a5e9a6c",
-         "86451403ada42c612d0eb773e479879e37b0e1ef45a6e406ad1b335805dec6fd"),
-        ("CRT.ARM64.Store", "lib/arm64", "16ac3a9f-21a9-4b80-a1cb-097bd79ea455",
-         "904230c4a5c5d34b84c9c962f9435a8909cdaa2d0ebe3d0c55472de4e45db081"))
-    for part, folder, release, digest in parts:
-        url = f"https://download.visualstudio.microsoft.com/download/pr/{release}/{digest}/Microsoft.VC.14.51.{part}.base.vsix"
-        package = work / (part + ".vsix")
-        with urlopen(url, timeout=120) as response:
+    vs = "https://download.visualstudio.microsoft.com/download/pr/"
+    sdk = "https://api.nuget.org/v3-flatcontainer/microsoft.windows.sdk.cpp.arm64/10.0.26100.8249/"
+    packages = (
+        (vs + "1a3f7ee8-40b3-467a-bca3-18a23a5e9a6c/{}/Microsoft.VC.14.51.Tools.HostX64.TargetX64.base.vsix",
+         "86451403ada42c612d0eb773e479879e37b0e1ef45a6e406ad1b335805dec6fd", ("/bin/Hostx64/x64",)),
+        (vs + "16ac3a9f-21a9-4b80-a1cb-097bd79ea455/{}/Microsoft.VC.14.51.CRT.ARM64.Store.base.vsix",
+         "904230c4a5c5d34b84c9c962f9435a8909cdaa2d0ebe3d0c55472de4e45db081", ("/lib/arm64",)),
+        (sdk + "microsoft.windows.sdk.cpp.arm64.10.0.26100.8249.nupkg",
+         "bae2af84725fb943385712a8a3e160d25be4ef0fdf7e5cccbd56c1daed7e36bf", ("/um/arm64", "/ucrt/arm64")))
+    package = work / "sdk.zip"
+    for url, digest, folders in packages:
+        with urlopen(url.format(digest), timeout=120) as response:
             package.write_bytes(response.read())
         checked(package, digest)
         with ZipFile(package) as z:
             for name in z.namelist():
-                if name.rpartition("/")[0].endswith("/" + folder) and name.endswith((".exe", ".dll", ".lib")):
+                if name.rpartition("/")[0].endswith(folders) and name.lower().endswith((".exe", ".dll", ".lib")):
                     (work / Path(name).name).write_bytes(z.read(name))
     os.environ["CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER"] = str(work / "link.exe")
     os.environ["RUSTFLAGS"] += f" -Lnative={work}"
@@ -132,22 +135,10 @@ def mac_release_id(binary, tag):
     return data
 
 
-def windows_summary(data):
-    stamp = data[264:268]
-    code = data[:2986104] + bytes(32) + data[2986136:]
-    print("::error::Binary", len(data), data.count(stamp),
-          hashlib.sha256(code.replace(stamp, bytes(4))).hexdigest(),
-          *(hashlib.sha256(data[a:b]).hexdigest()[:10] for a, b in zip(
-            (1024, 2869760, 2986136, 3356952), (2869760, 2985152, 3356944, len(data)))), flush=True)
-
-
 def checked(path, expected):
-    data = path.read_bytes()
-    digest = hashlib.sha256(data).hexdigest()
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
     if digest != expected:
         print("::error::Digest mismatch", path.suffix or "engine", digest, flush=True)
-        if data[:2] == b"MZ":
-            windows_summary(data)
         raise SystemExit(1)
     return digest
 
@@ -175,7 +166,6 @@ def build(work, tag, host, cross, expected):
         else:
             import ziglang
             zig = Path(ziglang.__file__).parent
-            os.environ["ZIG_EXECUTABLE"] = str(zig / "zig")
             os.environ["PATH"] = str(zig) + os.pathsep + os.environ["PATH"]
             extra = ["--zig"]
             if "linux" in host:
