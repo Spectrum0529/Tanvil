@@ -84,12 +84,53 @@ def rust(toolchain, target=None):
     notice("Native " + toolchain + " | Rust debug 42/42 | release 42/42")
 
 
+def arm_linker(work):
+    # Use the target libraries and linker from the same public MSVC 14.51 release.
+    from urllib.request import urlopen
+    parts = (
+        ("Tools.HostX64.TargetX64", "bin/Hostx64/x64", "1a3f7ee8-40b3-467a-bca3-18a23a5e9a6c",
+         "86451403ada42c612d0eb773e479879e37b0e1ef45a6e406ad1b335805dec6fd"),
+        ("CRT.ARM64.Store", "lib/arm64", "16ac3a9f-21a9-4b80-a1cb-097bd79ea455",
+         "904230c4a5c5d34b84c9c962f9435a8909cdaa2d0ebe3d0c55472de4e45db081"))
+    for part, folder, release, digest in parts:
+        url = f"https://download.visualstudio.microsoft.com/download/pr/{release}/{digest}/Microsoft.VC.14.51.{part}.base.vsix"
+        package = work / (part + ".vsix")
+        with urlopen(url, timeout=120) as response:
+            package.write_bytes(response.read())
+        checked(package, digest)
+        with ZipFile(package) as z:
+            for name in z.namelist():
+                if name.rpartition("/")[0].endswith("/" + folder) and name.endswith((".exe", ".dll", ".lib")):
+                    (work / Path(name).name).write_bytes(z.read(name))
+    os.environ["CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER"] = str(work / "link.exe")
+    os.environ["RUSTFLAGS"] += f" -Lnative={work}"
+
+
+def macho_summary(data):
+    import struct
+    count, _ = struct.unpack_from("<II", data, 16)
+    offset, end = 32, len(data)
+    result = []
+    clean = bytearray(data)
+    for _ in range(count):
+        cmd, length = struct.unpack_from("<II", data, offset)
+        if cmd == 0x1b:
+            clean[offset+8:offset+24] = bytes(16)
+        if cmd == 0x1d:
+            end, = struct.unpack_from("<I", data, offset+8)
+        result.append(f"{cmd:x}-" + hashlib.sha256(data[offset:offset+length]).hexdigest()[:6])
+        offset += length
+    print("::error::Mach-O", hashlib.sha256(clean[:end]).hexdigest(), *result, flush=True)
+
+
 def checked(path, expected):
     data = path.read_bytes()
     digest = hashlib.sha256(data).hexdigest()
     if digest != expected:
         print("::error::Digest mismatch", path.suffix or "engine", digest, flush=True)
-        if not path.suffix:
+        if data[:4] == b"\xcf\xfa\xed\xfe":
+            macho_summary(data)
+        elif not path.suffix:
             bounds = (0, 4096, 1 << 20, 2 << 20, 3 << 20, len(data) - 40000, len(data))
             print("::error::Binary", len(data), *(hashlib.sha256(data[a:b]).hexdigest()[:12]
                   for a, b in zip(bounds, bounds[1:])), flush=True)
@@ -113,6 +154,8 @@ def build(work, tag, host, cross, expected):
         prefix = Path(r"build\win\cargo" if os.name == "nt" else "/build/cargo")
         os.environ["RUSTFLAGS"] = f"--remap-path-prefix={cargo}={prefix} --remap-path-prefix={root}=/build/src"
         if os.name == "nt":
+            if cross:
+                arm_linker(work)
             os.environ["_LINK_"] = "/DEBUG:NONE /Brepro"
             extra = []
         else:

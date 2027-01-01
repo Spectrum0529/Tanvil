@@ -1,5 +1,5 @@
 """Execute the two identical tutorial sets in one clean Unicode directory."""
-import hashlib, contextlib, io, json, math, re, sys, threading, urllib.request
+import hashlib, contextlib, io, json, math, re, subprocess, sys, threading, urllib.request
 from pathlib import Path
 import duckdb
 import tanvil as tv
@@ -21,12 +21,14 @@ def run(code):
     with contextlib.redirect_stdout(io.StringIO()) as output:
         exec(compile(code,"<public tutorial>","exec"),{"__name__":"__main__"})
     return output.getvalue().strip()
+def script(name):
+    return subprocess.check_output([sys.executable, "-I", "-B", name], text=True).strip()
 def count(folder):
     return Workspace(folder).info()["research_trials"]["count"]
-assert run(demo)==reference and count("tanvil-demo")==2
+assert script("demo.py")==reference and count("tanvil-demo")==2
 variation = run(demo.replace('"momentum(10)", "top_pct": 10','"momentum(10)", "top_pct": 20'))
 assert variation.splitlines()[1]=="momentum(10) +85.85% 6.22%" and count("tanvil-demo")==3
-walk = run(study)
+walk = script("study.py")
 assert walk.splitlines()==["Folds 3","OOS +43.59%","Residual 0"]
 root = Path("tanvil-study")
 assert b"tanvil-provenance" in (root/"reports/walk.html").read_bytes()
